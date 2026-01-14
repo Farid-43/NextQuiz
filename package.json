@@ -1,0 +1,33 @@
+{
+  "name": "nextquiz",
+  "version": "1.0.0",
+  "private": true,
+  "description": "LAN-based offline quiz system with crash recovery",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently \"npm run dev:server\" \"npm run dev:client\"",
+    "dev:server": "npm run dev -w @nextquiz/server",
+    "dev:client": "npm run dev -w @nextquiz/client",
+    "build": "npm run build -w @nextquiz/server && npm run build -w @nextquiz/client",
+    "build:client": "npm run build -w @nextquiz/client",
+    "start": "npm run start -w @nextquiz/server",
+    "install:all": "npm install",
+    "check": "node -v && npm -v && echo 'All good!'"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "keywords": [
+    "quiz",
+    "lan",
+    "offline",
+    "education"
+  ],
+  "author": "NextQuiz Team",
+  "license": "MIT"
+}
