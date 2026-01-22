@@ -7,19 +7,20 @@
 ## 📖 Table of Contents
 
 1. [Project Overview](#-project-overview)
-2. [Development Setup (Your Laptop)](#-development-setup-your-laptop)
-3. [Local Testing Guide (Single Machine)](#-local-testing-guide-single-machine)
-4. [Why Each Technology](#-why-each-technology---full-scenario-breakdown)
-5. [System Architecture](#-system-architecture)
-6. [Core Requirements](#-core-requirements)
-7. [Technology Stack](#-technology-stack)
-8. [Database Schema](#-database-schema)
-9. [Project Structure](#-project-structure)
-10. [Implementation Steps (25 Steps)](#-implementation-steps-25-steps)
-11. [Critical Implementation Notes](#-critical-implementation-notes)
-12. [Testing Scenarios](#-testing-scenarios)
-13. [Lab Deployment Checklist](#-lab-deployment-checklist)
-14. [Deployment Guide](#-deployment-guide)
+2. [Team Collaboration Guide](#-team-collaboration-guide)
+3. [Development Setup (Your Laptop)](#-development-setup-your-laptop)
+4. [Local Testing Guide (Single Machine)](#-local-testing-guide-single-machine)
+5. [Why Each Technology](#-why-each-technology---full-scenario-breakdown)
+6. [System Architecture](#-system-architecture)
+7. [Core Requirements](#-core-requirements)
+8. [Technology Stack](#-technology-stack)
+9. [Database Schema](#-database-schema)
+10. [Project Structure](#-project-structure)
+11. [Implementation Steps (25 Steps)](#-implementation-steps-25-steps)
+12. [Critical Implementation Notes](#-critical-implementation-notes)
+13. [Testing Scenarios](#-testing-scenarios)
+14. [Lab Deployment Checklist](#-lab-deployment-checklist)
+15. [Deployment Guide](#-deployment-guide)
 
 ---
 
@@ -42,6 +43,198 @@
 | Random Questions Per Student | ✅ Yes    | ✅ Yes (with crash recovery) |
 | Import Questions             | Limited   | ✅ CSV + Excel               |
 | Self-Hosted                  | ❌ No     | ✅ Yes                       |
+
+---
+
+## 👥 Team Collaboration Guide
+
+> **This is a 2-member team project. This section explains how to sync work between teammates.**
+
+### Team Workflow Overview
+
+```
+┌─────────────────────────────────────────────────────────────────────┐
+│                    TEAM COLLABORATION FLOW                         │
+│                                                                     │
+│  TEAMMATE A                              TEAMMATE B                 │
+│  ──────────                              ──────────                 │
+│  1. Completes Step X                                                │
+│  2. Commits & pushes to GitHub                                      │
+│                                          3. Pulls from GitHub       │
+│                                          4. Runs sync commands      │
+│                                          5. Verifies step works     │
+│                                          6. Starts next step        │
+│                                                                     │
+│  ◄─────────────────── REPEAT ───────────────────►                  │
+└─────────────────────────────────────────────────────────────────────┘
+```
+
+### 🔄 After Your Teammate Completes a Step
+
+**Run these commands every time you pull new changes:**
+
+```bash
+# 1. Pull the latest code from GitHub
+cd C:\Users\USER\Desktop\NextQuiz
+git pull origin main
+
+# 2. Install any new dependencies (ALWAYS run this after pull!)
+npm install
+
+# 3. Verify everything works
+npm run check
+
+# 4. If server files changed, delete old database to apply new migrations (optional)
+# Only do this in development, NOT in production!
+# del packages\server\data\nextquiz.db
+
+# 5. Test that the project runs
+npm run dev
+```
+
+### 📋 Step Completion Checklist
+
+**Before pushing your completed step:**
+
+```
+□ Code compiles without errors
+□ npm run dev starts successfully
+□ Tested the feature manually
+□ Committed all new files
+□ Updated this plan.md if needed (mark step as ✅)
+□ Pushed to GitHub
+□ Notified teammate (message/call)
+```
+
+**After pulling teammate's completed step:**
+
+```
+□ Pulled latest code (git pull)
+□ Ran npm install
+□ Ran npm run check
+□ Tested npm run dev works
+□ Reviewed the code changes (optional but recommended)
+□ Ready to start next step
+```
+
+### 🏷️ Step Ownership Tracking
+
+Use this table to track who is doing which step:
+
+| Step | Description                     | Assigned To | Status      | Date Completed |
+| ---- | ------------------------------- | ----------- | ----------- | -------------- |
+| 1    | Initialize Monorepo Structure   | Teammate A  | ✅ Complete | 2026-01-XX     |
+| 2    | Set Up SQLite with sql.js       | Teammate A  | ✅ Complete | 2026-01-XX     |
+| 3    | Implement Crash Recovery        | Teammate A  | ✅ Complete | 2026-01-XX     |
+| 4    | Create Fastify Server           | Teammate B  | 🔄 Working  |                |
+| 5    | Implement Auth Routes           |             | ⏳ Pending  |                |
+| 6    | Quiz Management Routes          |             | ⏳ Pending  |                |
+| 7    | Question Import Service         |             | ⏳ Pending  |                |
+| 8    | State Manager Service           |             | ⏳ Pending  |                |
+| 9    | Socket.io Server Setup          |             | ⏳ Pending  |                |
+| 10   | Student Socket Handlers         |             | ⏳ Pending  |                |
+| 11   | Teacher Socket Handlers         |             | ⏳ Pending  |                |
+| 12   | React PWA Setup                 |             | ⏳ Pending  |                |
+| 13   | IndexedDB with Dexie.js         |             | ⏳ Pending  |                |
+| 14   | Zustand Stores                  |             | ⏳ Pending  |                |
+| 15   | Socket.io Client                |             | ⏳ Pending  |                |
+| 16   | Student UI Components           |             | ⏳ Pending  |                |
+| 17   | Electron Main Process           |             | ⏳ Pending  |                |
+| 18   | Teacher Dashboard               |             | ⏳ Pending  |                |
+| 19   | Quiz Editor                     |             | ⏳ Pending  |                |
+| 20   | Live Monitor                    |             | ⏳ Pending  |                |
+| 21   | Results & Analytics             |             | ⏳ Pending  |                |
+| 22   | Build & Package                 |             | ⏳ Pending  |                |
+| 23   | Integration Testing             |             | ⏳ Pending  |                |
+| 24   | Crash Recovery Testing          |             | ⏳ Pending  |                |
+| 25   | Final Polish & Documentation    |             | ⏳ Pending  |                |
+
+**Status Legend:**
+- ✅ Complete - Done and pushed to GitHub
+- 🔄 Working - Currently being worked on
+- ⏳ Pending - Not started yet
+- ⚠️ Blocked - Waiting on something
+
+### 🚨 Common Issues When Syncing
+
+#### Issue 1: "Module not found" error after pulling
+```bash
+# Solution: Install new dependencies
+npm install
+```
+
+#### Issue 2: Database schema changed
+```bash
+# Solution: Delete the old database (development only!)
+del packages\server\data\nextquiz.db
+# Then restart the server - it will create a fresh database
+npm run dev
+```
+
+#### Issue 3: Port already in use
+```bash
+# Solution: Kill the process using the port
+# Find process using port 3000
+netstat -ano | findstr :3000
+# Kill it (replace XXXX with the PID)
+taskkill /PID XXXX /F
+```
+
+#### Issue 4: node_modules conflicts
+```bash
+# Solution: Clean reinstall
+Remove-Item -Recurse -Force node_modules
+Remove-Item package-lock.json
+npm install
+```
+
+### 💬 Communication Tips
+
+1. **Before starting a step:** Tell your teammate which step you're starting
+2. **When stuck:** Ask for help before spending hours debugging
+3. **After completing:** Send a message with:
+   - Which step you finished
+   - Any important notes about the implementation
+   - If you made any changes outside that step
+4. **Code review:** Quickly review each other's code when pulling
+
+### 📂 Git Branch Strategy (Simple)
+
+For a 2-person team, keep it simple:
+
+```bash
+# Both teammates work on main branch
+# Pull before starting work
+git pull origin main
+
+# After completing your step
+git add .
+git commit -m "Step X: Brief description"
+git push origin main
+
+# If there are conflicts
+git pull origin main
+# Resolve conflicts in VS Code
+git add .
+git commit -m "Merge: resolved conflicts"
+git push origin main
+```
+
+### 📅 Suggested Work Split
+
+**Option 1: Alternate Steps**
+- Teammate A: Steps 1, 3, 5, 7, 9, 11...
+- Teammate B: Steps 2, 4, 6, 8, 10, 12...
+
+**Option 2: By Component (Recommended)**
+- Teammate A: Server-side (Steps 1-8, 9-11)
+- Teammate B: Client-side (Steps 12-16, 17-22)
+- Both: Testing & Polish (Steps 23-25)
+
+**Option 3: Current Progress**
+- Since Steps 1-3 are done by Teammate A
+- Teammate B can start Step 4 (Fastify Server)
+- Or split Phase 2 (Steps 4-8) between both
 
 ---
 
