@@ -122,8 +122,10 @@ async function start() {
     // Quiz management routes (Step 6)
     fastify.register(require('./routes/quiz'), { prefix: '/api/quiz' });
     
-    // TODO: Register more route modules (Steps 7-8)
-    // fastify.register(require('./routes/questions'), { prefix: '/api/quiz' });
+    // Question management routes (Step 7)
+    fastify.register(require('./routes/questions'), { prefix: '/api/quiz' });
+    
+    // TODO: Register more route modules (Step 8)
     // fastify.register(require('./routes/results'), { prefix: '/api/results' });
 
     // Catch-all route for SPA - serve index.html for client-side routing

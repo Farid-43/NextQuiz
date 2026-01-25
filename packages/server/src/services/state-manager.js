@@ -1,0 +1,485 @@
+// packages/server/src/services/state-manager.js
+// State Manager Service - Step 8
+// CRITICAL: Crash-safe state management for student quiz progress
+
+const { v4: uuidv4 } = require("uuid");
+const seedrandom = require("seedrandom");
+const { run, get, all, saveDatabase } = require("../db");
+const { logEvent, markEventProcessed } = require("../db/recovery");
+
+/**
+ * Shuffle array with a deterministic seed
+ * Same seed = same shuffle order every time
+ * @param {Array} array - Array to shuffle
+ * @param {string} seed - Seed for random number generator
+ * @returns {Array} Shuffled array (new array, doesn't modify original)
+ */
+function shuffleWithSeed(array, seed) {
+  const rng = seedrandom(seed);
+  const shuffled = [...array];
+  
+  // Fisher-Yates shuffle with seeded random
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  
+  return shuffled;
+}
+
+/**
+ * Create a new student state when they join a quiz session
+ * @param {string} sessionId - The quiz session ID
+ * @param {number} studentId - The student's user ID
+ * @returns {Object} The created student state
+ */
+function createStudentState(sessionId, studentId) {
+  // Check if student already has a state for this session
+  const existing = get(
+    "SELECT * FROM student_states WHERE session_id = ? AND student_id = ?",
+    [sessionId, studentId]
+  );
+  
+  if (existing) {
+    // Return existing state (for reconnection)
+    return {
+      ...existing,
+      question_order: JSON.parse(existing.question_order || "[]"),
+      answers: JSON.parse(existing.answers || "{}"),
+      isReconnect: true,
+    };
+  }
+  
+  // Get session info
+  const session = get(
+    `SELECT qs.id, qs.quiz_id, qs.settings, q.settings as quiz_settings
+     FROM quiz_sessions qs
+     JOIN quizzes q ON q.id = qs.quiz_id
+     WHERE qs.id = ?`,
+    [sessionId]
+  );
+  
+  if (!session) {
+    throw new Error("Session not found");
+  }
+  
+  // Get all question IDs for this quiz
+  const questions = all(
+    "SELECT id FROM questions WHERE quiz_id = ? ORDER BY order_index ASC",
+    [session.quiz_id]
+  );
+  
+  if (questions.length === 0) {
+    throw new Error("Quiz has no questions");
+  }
+  
+  const questionIds = questions.map(q => q.id);
+  
+  // Check if we should shuffle questions
+  const sessionSettings = JSON.parse(session.settings || "{}");
+  const shouldShuffle = sessionSettings.shuffleQuestions !== false;
+  
+  // Generate question order
+  let questionOrder;
+  if (shouldShuffle) {
+    // Create deterministic seed from session + student
+    const seed = `${sessionId}-${studentId}`;
+    questionOrder = shuffleWithSeed(questionIds, seed);
+  } else {
+    questionOrder = questionIds;
+  }
+  
+  // Create state record
+  const stateId = uuidv4();
+  const now = Date.now();
+  
+  // Log event FIRST (write-ahead logging)
+  const eventId = logEvent("STUDENT_JOINED", sessionId, studentId, {
+    stateId,
+    questionOrder,
+  });
+  
+  // Insert state
+  run(
+    `INSERT INTO student_states (id, session_id, student_id, status, question_order, current_index, answers, started_at, last_activity)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [stateId, sessionId, studentId, "active", JSON.stringify(questionOrder), 0, "{}", now, now]
+  );
+  
+  // Mark event as processed
+  markEventProcessed(eventId);
+  
+  console.log(`📝 Student state created for student ${studentId} in session ${sessionId}`);
+  
+  return {
+    id: stateId,
+    session_id: sessionId,
+    student_id: studentId,
+    status: "active",
+    question_order: questionOrder,
+    current_index: 0,
+    answers: {},
+    started_at: now,
+    last_activity: now,
+    isReconnect: false,
+  };
+}
+
+/**
+ * Submit an answer for a question
+ * Uses write-ahead logging for crash safety
+ * @param {string} sessionId - The quiz session ID
+ * @param {number} studentId - The student's user ID
+ * @param {string} questionId - The question ID
+ * @param {string} answer - The student's answer
+ * @returns {Object} Updated state
+ */
+function submitAnswer(sessionId, studentId, questionId, answer) {
+  // Get current state
+  const state = get(
+    "SELECT * FROM student_states WHERE session_id = ? AND student_id = ?",
+    [sessionId, studentId]
+  );
+  
+  if (!state) {
+    throw new Error("Student state not found");
+  }
+  
+  if (state.status !== "active") {
+    throw new Error(`Cannot submit answer: quiz ${state.status}`);
+  }
+  
+  const now = Date.now();
+  const answers = JSON.parse(state.answers || "{}");
+  
+  // Log event FIRST (write-ahead logging)
+  const eventId = logEvent("ANSWER_SUBMITTED", sessionId, studentId, {
+    questionId,
+    answer,
+    timestamp: now,
+  });
+  
+  // Update answers
+  answers[questionId] = {
+    answer,
+    timestamp: now,
+  };
+  
+  // Update state
+  run(
+    "UPDATE student_states SET answers = ?, last_activity = ? WHERE session_id = ? AND student_id = ?",
+    [JSON.stringify(answers), now, sessionId, studentId]
+  );
+  
+  // Mark event as processed
+  markEventProcessed(eventId);
+  
+  return {
+    questionId,
+    answer,
+    timestamp: now,
+    answers_count: Object.keys(answers).length,
+  };
+}
+
+/**
+ * Navigate to a different question
+ * @param {string} sessionId - The quiz session ID
+ * @param {number} studentId - The student's user ID
+ * @param {number} newIndex - The new question index
+ * @returns {Object} Updated state
+ */
+function navigateQuestion(sessionId, studentId, newIndex) {
+  const state = get(
+    "SELECT * FROM student_states WHERE session_id = ? AND student_id = ?",
+    [sessionId, studentId]
+  );
+  
+  if (!state) {
+    throw new Error("Student state not found");
+  }
+  
+  if (state.status !== "active") {
+    throw new Error(`Cannot navigate: quiz ${state.status}`);
+  }
+  
+  const questionOrder = JSON.parse(state.question_order || "[]");
+  
+  // Validate index
+  if (newIndex < 0 || newIndex >= questionOrder.length) {
+    throw new Error(`Invalid question index: ${newIndex}`);
+  }
+  
+  const now = Date.now();
+  
+  // Log event
+  const eventId = logEvent("QUESTION_NAVIGATED", sessionId, studentId, {
+    fromIndex: state.current_index,
+    toIndex: newIndex,
+  });
+  
+  // Update state
+  run(
+    "UPDATE student_states SET current_index = ?, last_activity = ? WHERE session_id = ? AND student_id = ?",
+    [newIndex, now, sessionId, studentId]
+  );
+  
+  markEventProcessed(eventId);
+  
+  return {
+    current_index: newIndex,
+    question_id: questionOrder[newIndex],
+    last_activity: now,
+  };
+}
+
+/**
+ * Get the current state for a student
+ * @param {string} sessionId - The quiz session ID
+ * @param {number} studentId - The student's user ID
+ * @returns {Object|null} The student state or null
+ */
+function getStudentState(sessionId, studentId) {
+  const state = get(
+    "SELECT * FROM student_states WHERE session_id = ? AND student_id = ?",
+    [sessionId, studentId]
+  );
+  
+  if (!state) {
+    return null;
+  }
+  
+  return {
+    ...state,
+    question_order: JSON.parse(state.question_order || "[]"),
+    answers: JSON.parse(state.answers || "{}"),
+  };
+}
+
+/**
+ * Recover student state after crash/reconnection
+ * @param {string} sessionId - The quiz session ID
+ * @param {number} studentId - The student's user ID
+ * @returns {Object} Recovered state with questions
+ */
+function recoverStudentState(sessionId, studentId) {
+  const state = getStudentState(sessionId, studentId);
+  
+  if (!state) {
+    throw new Error("No state to recover");
+  }
+  
+  // Get session info
+  const session = get(
+    `SELECT qs.*, q.title as quiz_title
+     FROM quiz_sessions qs
+     JOIN quizzes q ON q.id = qs.quiz_id
+     WHERE qs.id = ?`,
+    [sessionId]
+  );
+  
+  if (!session) {
+    throw new Error("Session not found");
+  }
+  
+  // Get questions in the student's order
+  const questions = [];
+  for (const qId of state.question_order) {
+    const question = get(
+      "SELECT id, type, question_text, options, time_limit, points FROM questions WHERE id = ?",
+      [qId]
+    );
+    if (question) {
+      questions.push({
+        ...question,
+        options: JSON.parse(question.options || "[]"),
+      });
+    }
+  }
+  
+  return {
+    state,
+    session: {
+      id: session.id,
+      quiz_title: session.quiz_title,
+      status: session.status,
+      settings: JSON.parse(session.settings || "{}"),
+      started_at: session.started_at,
+    },
+    questions,
+    answered_count: Object.keys(state.answers).length,
+    total_questions: questions.length,
+  };
+}
+
+/**
+ * Finish the quiz and calculate score
+ * @param {string} sessionId - The quiz session ID
+ * @param {number} studentId - The student's user ID
+ * @returns {Object} Final results
+ */
+function finishQuiz(sessionId, studentId) {
+  const state = get(
+    "SELECT * FROM student_states WHERE session_id = ? AND student_id = ?",
+    [sessionId, studentId]
+  );
+  
+  if (!state) {
+    throw new Error("Student state not found");
+  }
+  
+  if (state.status === "finished") {
+    // Already finished, return existing score
+    return {
+      already_finished: true,
+      score: state.score,
+      finished_at: state.finished_at,
+    };
+  }
+  
+  const now = Date.now();
+  const answers = JSON.parse(state.answers || "{}");
+  
+  // Calculate score
+  const result = calculateScore(sessionId, studentId, answers);
+  
+  // Log event
+  const eventId = logEvent("QUIZ_FINISHED", sessionId, studentId, {
+    score: result.score,
+    correct: result.correct,
+    total: result.total,
+  });
+  
+  // Update state
+  run(
+    "UPDATE student_states SET status = 'finished', score = ?, finished_at = ? WHERE session_id = ? AND student_id = ?",
+    [result.score, now, sessionId, studentId]
+  );
+  
+  markEventProcessed(eventId);
+  
+  console.log(`🏁 Student ${studentId} finished quiz with score ${result.score}%`);
+  
+  return {
+    ...result,
+    finished_at: now,
+  };
+}
+
+/**
+ * Calculate score for a student's answers
+ * @param {string} sessionId - The quiz session ID
+ * @param {number} studentId - The student's user ID
+ * @param {Object} answers - The student's answers { questionId: { answer, timestamp } }
+ * @returns {Object} Score details
+ */
+function calculateScore(sessionId, studentId, answers) {
+  // Get session to find quiz_id
+  const session = get("SELECT quiz_id FROM quiz_sessions WHERE id = ?", [sessionId]);
+  if (!session) {
+    throw new Error("Session not found");
+  }
+  
+  // Get all questions for this quiz
+  const questions = all(
+    "SELECT id, correct_answer, points FROM questions WHERE quiz_id = ?",
+    [session.quiz_id]
+  );
+  
+  let correct = 0;
+  let totalPoints = 0;
+  let earnedPoints = 0;
+  const details = [];
+  
+  for (const question of questions) {
+    totalPoints += question.points;
+    
+    const studentAnswer = answers[question.id];
+    const isCorrect = studentAnswer && 
+      studentAnswer.answer.toString().toLowerCase().trim() === 
+      question.correct_answer.toString().toLowerCase().trim();
+    
+    if (isCorrect) {
+      correct++;
+      earnedPoints += question.points;
+    }
+    
+    details.push({
+      question_id: question.id,
+      student_answer: studentAnswer?.answer || null,
+      correct_answer: question.correct_answer,
+      is_correct: isCorrect,
+      points: isCorrect ? question.points : 0,
+    });
+  }
+  
+  const score = totalPoints > 0 ? Math.round((earnedPoints / totalPoints) * 100) : 0;
+  
+  return {
+    score,
+    correct,
+    total: questions.length,
+    earned_points: earnedPoints,
+    total_points: totalPoints,
+    details,
+  };
+}
+
+/**
+ * Update student status (for kick, etc.)
+ * @param {string} sessionId - The quiz session ID
+ * @param {number} studentId - The student's user ID
+ * @param {string} newStatus - New status ('active', 'finished', 'kicked')
+ */
+function updateStudentStatus(sessionId, studentId, newStatus) {
+  const eventId = logEvent("STATUS_CHANGED", sessionId, studentId, { newStatus });
+  
+  run(
+    "UPDATE student_states SET status = ?, last_activity = ? WHERE session_id = ? AND student_id = ?",
+    [newStatus, Date.now(), sessionId, studentId]
+  );
+  
+  markEventProcessed(eventId);
+}
+
+/**
+ * Get all student states for a session (for teacher dashboard)
+ * @param {string} sessionId - The quiz session ID
+ * @returns {Array} List of student states
+ */
+function getSessionStudents(sessionId) {
+  const students = all(
+    `SELECT ss.*, u.name, u.email
+     FROM student_states ss
+     JOIN users u ON u.id = ss.student_id
+     WHERE ss.session_id = ?`,
+    [sessionId]
+  );
+  
+  return students.map(s => ({
+    student_id: s.student_id,
+    name: s.name,
+    email: s.email,
+    status: s.status,
+    current_index: s.current_index,
+    total_questions: JSON.parse(s.question_order || "[]").length,
+    answers_count: Object.keys(JSON.parse(s.answers || "{}")).length,
+    score: s.score,
+    started_at: s.started_at,
+    finished_at: s.finished_at,
+    last_activity: s.last_activity,
+  }));
+}
+
+module.exports = {
+  shuffleWithSeed,
+  createStudentState,
+  submitAnswer,
+  navigateQuestion,
+  getStudentState,
+  recoverStudentState,
+  finishQuiz,
+  calculateScore,
+  updateStudentStatus,
+  getSessionStudents,
+};

@@ -121,35 +121,36 @@ npm run dev
 
 Use this table to track who is doing which step:
 
-| Step | Description                     | Assigned To | Status      | Date Completed |
-| ---- | ------------------------------- | ----------- | ----------- | -------------- |
-| 1    | Initialize Monorepo Structure   | Teammate A  | ✅ Complete | 2026-01-XX     |
-| 2    | Set Up SQLite with sql.js       | Teammate A  | ✅ Complete | 2026-01-XX     |
-| 3    | Implement Crash Recovery        | Teammate A  | ✅ Complete | 2026-01-XX     |
-| 4    | Create Fastify Server           | Teammate B  | 🔄 Working  |                |
-| 5    | Implement Auth Routes           |             | ⏳ Pending  |                |
-| 6    | Quiz Management Routes          |             | ⏳ Pending  |                |
-| 7    | Question Import Service         |             | ⏳ Pending  |                |
-| 8    | State Manager Service           |             | ⏳ Pending  |                |
-| 9    | Socket.io Server Setup          |             | ⏳ Pending  |                |
-| 10   | Student Socket Handlers         |             | ⏳ Pending  |                |
-| 11   | Teacher Socket Handlers         |             | ⏳ Pending  |                |
-| 12   | React PWA Setup                 |             | ⏳ Pending  |                |
-| 13   | IndexedDB with Dexie.js         |             | ⏳ Pending  |                |
-| 14   | Zustand Stores                  |             | ⏳ Pending  |                |
-| 15   | Socket.io Client                |             | ⏳ Pending  |                |
-| 16   | Student UI Components           |             | ⏳ Pending  |                |
-| 17   | Electron Main Process           |             | ⏳ Pending  |                |
-| 18   | Teacher Dashboard               |             | ⏳ Pending  |                |
-| 19   | Quiz Editor                     |             | ⏳ Pending  |                |
-| 20   | Live Monitor                    |             | ⏳ Pending  |                |
-| 21   | Results & Analytics             |             | ⏳ Pending  |                |
-| 22   | Build & Package                 |             | ⏳ Pending  |                |
-| 23   | Integration Testing             |             | ⏳ Pending  |                |
-| 24   | Crash Recovery Testing          |             | ⏳ Pending  |                |
-| 25   | Final Polish & Documentation    |             | ⏳ Pending  |                |
+| Step | Description                   | Assigned To | Status      | Date Completed |
+| ---- | ----------------------------- | ----------- | ----------- | -------------- |
+| 1    | Initialize Monorepo Structure | Teammate A  | ✅ Complete | 2026-01-XX     |
+| 2    | Set Up SQLite with sql.js     | Teammate A  | ✅ Complete | 2026-01-XX     |
+| 3    | Implement Crash Recovery      | Teammate A  | ✅ Complete | 2026-01-XX     |
+| 4    | Create Fastify Server         | Teammate B  | ✅ Complete |                |
+| 5    | Implement Auth Routes         | Teammate B  | ✅ Complete |                |
+| 6    | Quiz Management Routes        | Teammate B  | ✅ Complete |                |
+| 7    | Question Import Service       | Teammate A  | ✅ Complete | 2026-01-24     |
+| 8    | State Manager Service         | Teammate A  | ✅ Complete | 2026-01-24     |
+| 9    | Socket.io Server Setup        |             | ⏳ Pending  |                |
+| 10   | Student Socket Handlers       |             | ⏳ Pending  |                |
+| 11   | Teacher Socket Handlers       |             | ⏳ Pending  |                |
+| 12   | React PWA Setup               |             | ⏳ Pending  |                |
+| 13   | IndexedDB with Dexie.js       |             | ⏳ Pending  |                |
+| 14   | Zustand Stores                |             | ⏳ Pending  |                |
+| 15   | Socket.io Client              |             | ⏳ Pending  |                |
+| 16   | Student UI Components         |             | ⏳ Pending  |                |
+| 17   | Electron Main Process         |             | ⏳ Pending  |                |
+| 18   | Teacher Dashboard             |             | ⏳ Pending  |                |
+| 19   | Quiz Editor                   |             | ⏳ Pending  |                |
+| 20   | Live Monitor                  |             | ⏳ Pending  |                |
+| 21   | Results & Analytics           |             | ⏳ Pending  |                |
+| 22   | Build & Package               |             | ⏳ Pending  |                |
+| 23   | Integration Testing           |             | ⏳ Pending  |                |
+| 24   | Crash Recovery Testing        |             | ⏳ Pending  |                |
+| 25   | Final Polish & Documentation  |             | ⏳ Pending  |                |
 
 **Status Legend:**
+
 - ✅ Complete - Done and pushed to GitHub
 - 🔄 Working - Currently being worked on
 - ⏳ Pending - Not started yet
@@ -158,12 +159,14 @@ Use this table to track who is doing which step:
 ### 🚨 Common Issues When Syncing
 
 #### Issue 1: "Module not found" error after pulling
+
 ```bash
 # Solution: Install new dependencies
 npm install
 ```
 
 #### Issue 2: Database schema changed
+
 ```bash
 # Solution: Delete the old database (development only!)
 del packages\server\data\nextquiz.db
@@ -172,6 +175,7 @@ npm run dev
 ```
 
 #### Issue 3: Port already in use
+
 ```bash
 # Solution: Kill the process using the port
 # Find process using port 3000
@@ -181,6 +185,7 @@ taskkill /PID XXXX /F
 ```
 
 #### Issue 4: node_modules conflicts
+
 ```bash
 # Solution: Clean reinstall
 Remove-Item -Recurse -Force node_modules
@@ -223,15 +228,18 @@ git push origin main
 ### 📅 Suggested Work Split
 
 **Option 1: Alternate Steps**
+
 - Teammate A: Steps 1, 3, 5, 7, 9, 11...
 - Teammate B: Steps 2, 4, 6, 8, 10, 12...
 
 **Option 2: By Component (Recommended)**
+
 - Teammate A: Server-side (Steps 1-8, 9-11)
 - Teammate B: Client-side (Steps 12-16, 17-22)
 - Both: Testing & Polish (Steps 23-25)
 
 **Option 3: Current Progress**
+
 - Since Steps 1-3 are done by Teammate A
 - Teammate B can start Step 4 (Fastify Server)
 - Or split Phase 2 (Steps 4-8) between both
@@ -1334,7 +1342,7 @@ function logEvent(eventType, sessionId, studentId, payload) {
   run(
     `INSERT INTO event_log (event_type, session_id, student_id, payload)
      VALUES (?, ?, ?, ?)`,
-    [eventType, sessionId, studentId, JSON.stringify(payload)]
+    [eventType, sessionId, studentId, JSON.stringify(payload)],
   );
   return getLastInsertRowId();
 }
@@ -1347,7 +1355,7 @@ function markEventProcessed(eventId) {
 // Run on server startup
 function recoverFromCrash() {
   const unprocessed = all(
-    `SELECT * FROM event_log WHERE processed = 0 ORDER BY created_at`
+    `SELECT * FROM event_log WHERE processed = 0 ORDER BY created_at`,
   );
 
   if (unprocessed.length > 0) {
@@ -1384,24 +1392,20 @@ module.exports = { logEvent, markEventProcessed, recoverFromCrash };
 **Detailed Instructions:**
 
 1. **Initialize Fastify with:**
-
    - Logger enabled
    - CORS enabled for LAN access
 
 2. **Register plugins:**
-
    - `@fastify/cors` (allow all origins for LAN)
    - `@fastify/static` (serve client build)
    - `@fastify/multipart` (for file uploads)
 
 3. **Initialize database on startup:**
-
    - Run migrations
    - Run crash recovery
    - Log recovered sessions if any
 
 4. **Register route modules:**
-
    - `/api/auth` - authentication routes
    - `/api/quiz` - quiz management
    - `/api/questions` - question management
@@ -1766,25 +1770,21 @@ const questionOrder = shuffleWithSeed(questionIds, seed);
 **Detailed Instructions:**
 
 1. **Create Socket.io initialization function:**
-
    - Accept Fastify server instance
    - Configure CORS for LAN access
    - Set up ping timeout/interval
 
 2. **Authentication middleware:**
-
    - Verify JWT token from handshake auth
    - Attach user data to socket
    - Reject invalid connections
 
 3. **Room management:**
-
    - Students join room: `session:${sessionId}`
    - Teachers join room: `teacher:${sessionId}`
    - Room = broadcast group
 
 4. **Connection handling:**
-
    - On connect: log connection, check for existing state
    - On disconnect: update student status, notify teacher
    - Store socket-to-user mapping
@@ -1904,7 +1904,7 @@ module.exports = function studentHandlers(io, socket) {
         FROM sessions s
         JOIN quizzes q ON s.quiz_id = q.id
         WHERE s.session_code = ? AND s.status IN ('waiting', 'active')
-      `
+      `,
         )
         .get(sessionCode.toUpperCase());
 
@@ -1915,13 +1915,13 @@ module.exports = function studentHandlers(io, socket) {
       // Create or recover student state
       let state = await stateManager.getStudentState(
         session.id,
-        socket.user.id
+        socket.user.id,
       );
 
       if (!state) {
         state = await stateManager.createStudentState(
           session.id,
-          socket.user.id
+          socket.user.id,
         );
       }
 
@@ -1929,7 +1929,7 @@ module.exports = function studentHandlers(io, socket) {
       const questions = await stateManager.getQuestionsForStudent(
         session.id,
         socket.user.id,
-        state.question_order
+        state.question_order,
       );
 
       // Join the session room
@@ -1980,7 +1980,7 @@ module.exports = function studentHandlers(io, socket) {
         socket.sessionId,
         socket.user.id,
         questionId,
-        answer
+        answer,
       );
 
       socket.emit("answer:confirmed", {
@@ -2005,7 +2005,7 @@ module.exports = function studentHandlers(io, socket) {
     await stateManager.navigateQuestion(
       socket.sessionId,
       socket.user.id,
-      questionIndex
+      questionIndex,
     );
   });
 
@@ -2013,7 +2013,7 @@ module.exports = function studentHandlers(io, socket) {
   socket.on("student:finish-quiz", async () => {
     const results = await stateManager.calculateScore(
       socket.sessionId,
-      socket.user.id
+      socket.user.id,
     );
 
     socket.emit("quiz:ended", { results });
@@ -2032,7 +2032,7 @@ module.exports = function studentHandlers(io, socket) {
 
     const state = await stateManager.recoverStudentState(
       socket.sessionId,
-      socket.user.id
+      socket.user.id,
     );
 
     socket.emit("state:synced", state);
@@ -2490,8 +2490,8 @@ export const useAuthStore = create(
         return false;
       },
     }),
-    { name: "auth-storage" }
-  )
+    { name: "auth-storage" },
+  ),
 );
 ```
 
@@ -3082,7 +3082,7 @@ export default function Quiz() {
   const handleFinish = () => {
     if (answeredCount < questions.length) {
       const confirm = window.confirm(
-        `You have only answered ${answeredCount} of ${questions.length} questions. Submit anyway?`
+        `You have only answered ${answeredCount} of ${questions.length} questions. Submit anyway?`,
       );
       if (!confirm) return;
     }
@@ -3604,20 +3604,17 @@ contextBridge.exposeInMainWorld("electronAPI", {
 **Sections to Implement:**
 
 1. **Server Status Panel:**
-
    - Green/red status indicator
    - LAN IP address display
    - QR code for easy student access
    - Connection count
 
 2. **Quick Actions:**
-
    - "Create New Quiz" button
    - "Import Questions" button
    - "Start Quick Session" button
 
 3. **Recent Quizzes List:**
-
    - Last 5 quizzes with quick actions
    - Edit, start session, view results
 
@@ -3838,20 +3835,17 @@ export default function Dashboard() {
 **Features to Implement:**
 
 1. **Quiz metadata form:**
-
    - Title, description
    - Time limit settings
    - Passing score
    - Shuffle questions toggle
 
 2. **Question list:**
-
    - Drag-to-reorder with react-beautiful-dnd
    - Inline edit/delete
    - Question type icons
 
 3. **Question form modal:**
-
    - Question text (rich text optional)
    - Type selector (MC/TF/Short)
    - Options for multiple choice
@@ -3931,12 +3925,12 @@ export default function QuizEditor() {
   async function updateQuestion(questionData) {
     await api.put(
       `/api/quiz/${id}/questions/${editingQuestion.id}`,
-      questionData
+      questionData,
     );
     setQuestions(
       questions.map((q) =>
-        q.id === editingQuestion.id ? { ...q, ...questionData } : q
-      )
+        q.id === editingQuestion.id ? { ...q, ...questionData } : q,
+      ),
     );
     setEditingQuestion(null);
     setShowQuestionForm(false);
@@ -4214,20 +4208,17 @@ export default function QuizEditor() {
 **Features to Implement:**
 
 1. **Session header:**
-
    - Quiz title, session code
    - Timer (if timed)
    - Student count
 
 2. **Control buttons:**
-
    - Start (if waiting)
    - Pause/Resume
    - End Quiz
    - Extend Time (+5, +10 min)
 
 3. **Student list table:**
-
    - Name, status (active/paused/finished/disconnected)
    - Current question number
    - Progress bar
@@ -4346,8 +4337,8 @@ export default function LiveMonitor() {
                 session.status === "active"
                   ? "bg-green-100 text-green-800"
                   : session.status === "paused"
-                  ? "bg-yellow-100 text-yellow-800"
-                  : "bg-gray-100 text-gray-800"
+                    ? "bg-yellow-100 text-yellow-800"
+                    : "bg-gray-100 text-gray-800"
               }`}
             >
               {session.status.toUpperCase()}
@@ -4464,10 +4455,10 @@ export default function LiveMonitor() {
                       student.status === "active"
                         ? "bg-green-100 text-green-800"
                         : student.status === "completed"
-                        ? "bg-purple-100 text-purple-800"
-                        : student.status === "disconnected"
-                        ? "bg-red-100 text-red-800"
-                        : "bg-gray-100 text-gray-800"
+                          ? "bg-purple-100 text-purple-800"
+                          : student.status === "disconnected"
+                            ? "bg-red-100 text-red-800"
+                            : "bg-gray-100 text-gray-800"
                     }`}
                   >
                     {student.status}
@@ -4530,19 +4521,16 @@ export default function LiveMonitor() {
 **Features to Implement:**
 
 1. **Student list table:**
-
    - Name, email
    - Quiz count, average score
    - Last active date
    - Actions (view history, reset password, delete)
 
 2. **Add student form:**
-
    - Manual entry
    - Bulk import from CSV
 
 3. **Student detail modal:**
-
    - Quiz history
    - Score trends
    - Individual results
@@ -4606,7 +4594,7 @@ export default function Students() {
   const filteredStudents = students.filter(
     (s) =>
       s.name.toLowerCase().includes(search.toLowerCase()) ||
-      s.email.toLowerCase().includes(search.toLowerCase())
+      s.email.toLowerCase().includes(search.toLowerCase()),
   );
 
   return (
@@ -4679,7 +4667,7 @@ export default function Students() {
                         setSelectedIds([...selectedIds, student.id]);
                       } else {
                         setSelectedIds(
-                          selectedIds.filter((id) => id !== student.id)
+                          selectedIds.filter((id) => id !== student.id),
                         );
                       }
                     }}
@@ -4753,18 +4741,15 @@ export default function Students() {
 **Features to Implement:**
 
 1. **Session selector:**
-
    - List past sessions
    - Filter by quiz, date
 
 2. **Results summary:**
-
    - Average score, pass rate
    - Score distribution chart
    - Time taken distribution
 
 3. **Detailed results table:**
-
    - Student, score, percentage
    - Time taken
    - Per-question breakdown on expand

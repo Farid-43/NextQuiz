@@ -1,5 +1,6 @@
 // packages/server/src/db/migrations.js
 // Database schema and migrations
+// Updated to match the schema expected by quiz routes (Step 6)
 
 const { getDatabase, exec, saveDatabase } = require("./index");
 
@@ -23,63 +24,45 @@ function runMigrations() {
       password_hash TEXT NOT NULL,
       name TEXT NOT NULL,
       role TEXT NOT NULL DEFAULT 'student' CHECK (role IN ('student', 'teacher')),
-      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      created_at INTEGER DEFAULT (strftime('%s', 'now') * 1000)
     )
   `);
 
   // ============================================
   // QUIZZES TABLE
-  // Quiz definitions (questions are separate)
+  // Quiz definitions with JSON settings field
   // ============================================
   db.run(`
     CREATE TABLE IF NOT EXISTS quizzes (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      id TEXT PRIMARY KEY,
+      teacher_id INTEGER NOT NULL,
       title TEXT NOT NULL,
       description TEXT,
-      teacher_id INTEGER NOT NULL,
-      time_limit_minutes INTEGER DEFAULT NULL,
-      question_time_limit_seconds INTEGER DEFAULT NULL,
-      shuffle_questions INTEGER DEFAULT 1,
-      shuffle_options INTEGER DEFAULT 1,
-      show_correct_answer INTEGER DEFAULT 0,
-      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      settings TEXT DEFAULT '{}',
+      created_at INTEGER DEFAULT (strftime('%s', 'now') * 1000),
+      deleted_at INTEGER DEFAULT NULL,
       FOREIGN KEY (teacher_id) REFERENCES users(id)
     )
   `);
 
   // ============================================
   // QUESTIONS TABLE
-  // Questions belong to a quiz
+  // Questions belong to a quiz, with JSON options
   // ============================================
   db.run(`
     CREATE TABLE IF NOT EXISTS questions (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      quiz_id INTEGER NOT NULL,
+      id TEXT PRIMARY KEY,
+      quiz_id TEXT NOT NULL,
+      type TEXT NOT NULL DEFAULT 'multiple_choice' 
+        CHECK (type IN ('multiple_choice', 'true_false', 'short_answer')),
       question_text TEXT NOT NULL,
-      question_type TEXT NOT NULL DEFAULT 'multiple_choice' 
-        CHECK (question_type IN ('multiple_choice', 'true_false', 'short_answer')),
-      points INTEGER DEFAULT 1,
-      time_limit_seconds INTEGER DEFAULT NULL,
+      options TEXT DEFAULT '[]',
+      correct_answer TEXT NOT NULL,
+      time_limit INTEGER DEFAULT 30,
+      points INTEGER DEFAULT 10,
       order_index INTEGER NOT NULL,
-      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      created_at INTEGER DEFAULT (strftime('%s', 'now') * 1000),
       FOREIGN KEY (quiz_id) REFERENCES quizzes(id) ON DELETE CASCADE
-    )
-  `);
-
-  // ============================================
-  // OPTIONS TABLE
-  // Answer options for multiple choice questions
-  // ============================================
-  db.run(`
-    CREATE TABLE IF NOT EXISTS options (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      question_id INTEGER NOT NULL,
-      option_text TEXT NOT NULL,
-      is_correct INTEGER DEFAULT 0,
-      order_index INTEGER NOT NULL,
-      FOREIGN KEY (question_id) REFERENCES questions(id) ON DELETE CASCADE
     )
   `);
 
@@ -89,78 +72,40 @@ function runMigrations() {
   // ============================================
   db.run(`
     CREATE TABLE IF NOT EXISTS quiz_sessions (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      quiz_id INTEGER NOT NULL,
+      id TEXT PRIMARY KEY,
+      quiz_id TEXT NOT NULL,
       session_code TEXT UNIQUE NOT NULL,
       status TEXT DEFAULT 'waiting' 
-        CHECK (status IN ('waiting', 'active', 'paused', 'completed')),
-      started_at DATETIME,
-      ended_at DATETIME,
-      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        CHECK (status IN ('waiting', 'active', 'paused', 'ended')),
+      settings TEXT DEFAULT '{}',
+      started_at INTEGER,
+      ended_at INTEGER,
+      created_at INTEGER DEFAULT (strftime('%s', 'now') * 1000),
       FOREIGN KEY (quiz_id) REFERENCES quizzes(id)
     )
   `);
 
   // ============================================
-  // SESSION_PARTICIPANTS TABLE
-  // Students who joined a session
-  // ============================================
-  db.run(`
-    CREATE TABLE IF NOT EXISTS session_participants (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      session_id INTEGER NOT NULL,
-      student_id INTEGER NOT NULL,
-      status TEXT DEFAULT 'connected' 
-        CHECK (status IN ('connected', 'disconnected', 'kicked', 'finished')),
-      joined_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-      finished_at DATETIME,
-      FOREIGN KEY (session_id) REFERENCES quiz_sessions(id) ON DELETE CASCADE,
-      FOREIGN KEY (student_id) REFERENCES users(id),
-      UNIQUE(session_id, student_id)
-    )
-  `);
-
-  // ============================================
-  // STUDENT_QUIZ_STATE TABLE
+  // STUDENT_STATES TABLE
   // CRITICAL: Stores each student's quiz progress
-  // Used for crash recovery
+  // Used for crash recovery - stores answers as JSON
   // ============================================
   db.run(`
-    CREATE TABLE IF NOT EXISTS student_quiz_state (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      session_id INTEGER NOT NULL,
+    CREATE TABLE IF NOT EXISTS student_states (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL,
       student_id INTEGER NOT NULL,
+      status TEXT DEFAULT 'active' CHECK (status IN ('active', 'finished', 'kicked')),
       question_order TEXT NOT NULL,
-      option_orders TEXT NOT NULL,
-      current_question_index INTEGER DEFAULT 0,
-      started_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-      last_updated DATETIME DEFAULT CURRENT_TIMESTAMP,
+      current_index INTEGER DEFAULT 0,
+      answers TEXT DEFAULT '{}',
+      score INTEGER DEFAULT NULL,
+      started_at INTEGER DEFAULT (strftime('%s', 'now') * 1000),
+      finished_at INTEGER DEFAULT NULL,
+      last_activity INTEGER DEFAULT (strftime('%s', 'now') * 1000),
       FOREIGN KEY (session_id) REFERENCES quiz_sessions(id) ON DELETE CASCADE,
       FOREIGN KEY (student_id) REFERENCES users(id),
       UNIQUE(session_id, student_id)
-    )
-  `);
-
-  // ============================================
-  // ANSWERS TABLE
-  // Student answers to questions
-  // ============================================
-  db.run(`
-    CREATE TABLE IF NOT EXISTS answers (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      session_id INTEGER NOT NULL,
-      student_id INTEGER NOT NULL,
-      question_id INTEGER NOT NULL,
-      selected_option_id INTEGER,
-      text_answer TEXT,
-      is_correct INTEGER,
-      points_earned INTEGER DEFAULT 0,
-      answered_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-      FOREIGN KEY (session_id) REFERENCES quiz_sessions(id) ON DELETE CASCADE,
-      FOREIGN KEY (student_id) REFERENCES users(id),
-      FOREIGN KEY (question_id) REFERENCES questions(id),
-      FOREIGN KEY (selected_option_id) REFERENCES options(id),
-      UNIQUE(session_id, student_id, question_id)
     )
   `);
 
@@ -173,11 +118,11 @@ function runMigrations() {
     CREATE TABLE IF NOT EXISTS event_log (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       event_type TEXT NOT NULL,
-      session_id INTEGER,
+      session_id TEXT,
       student_id INTEGER,
       payload TEXT NOT NULL,
       processed INTEGER DEFAULT 0,
-      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      created_at INTEGER DEFAULT (strftime('%s', 'now') * 1000)
     )
   `);
 
@@ -185,10 +130,8 @@ function runMigrations() {
   // INDEXES FOR PERFORMANCE
   // ============================================
   db.run(`CREATE INDEX IF NOT EXISTS idx_questions_quiz ON questions(quiz_id)`);
-  db.run(`CREATE INDEX IF NOT EXISTS idx_options_question ON options(question_id)`);
-  db.run(`CREATE INDEX IF NOT EXISTS idx_answers_session_student ON answers(session_id, student_id)`);
-  db.run(`CREATE INDEX IF NOT EXISTS idx_student_state_session ON student_quiz_state(session_id)`);
-  db.run(`CREATE INDEX IF NOT EXISTS idx_event_log_unprocessed ON event_log(processed, created_at)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_student_states_session ON student_states(session_id)`);
+  db.run(`CREATE INDEX IF NOT EXISTS idx_event_log_unprocessed ON event_log(processed) WHERE processed = 0`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_session_code ON quiz_sessions(session_code)`);
 
   // Save all changes
@@ -207,16 +150,14 @@ function dropAllTables() {
 
   db.exec(`
     DROP TABLE IF EXISTS event_log;
-    DROP TABLE IF EXISTS answers;
-    DROP TABLE IF EXISTS student_quiz_state;
-    DROP TABLE IF EXISTS session_participants;
+    DROP TABLE IF EXISTS student_states;
     DROP TABLE IF EXISTS quiz_sessions;
-    DROP TABLE IF EXISTS options;
     DROP TABLE IF EXISTS questions;
     DROP TABLE IF EXISTS quizzes;
     DROP TABLE IF EXISTS users;
   `);
 
+  saveDatabase();
   console.log("✅ All tables dropped");
 }
 

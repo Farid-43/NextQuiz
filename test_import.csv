@@ -1,0 +1,5 @@
+question,type,option_a,option_b,option_c,option_d,correct_answer,time_limit,points
+What is 5 + 5?,multiple_choice,8,9,10,11,C,30,10
+The sun is a star,true_false,,,,,true,15,5
+What color is the sky?,short_answer,,,,,blue,20,10
+Capital of France?,multiple_choice,London,Paris,Berlin,Madrid,B,25,15
