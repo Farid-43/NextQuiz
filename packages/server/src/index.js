@@ -159,27 +159,8 @@ async function start() {
       pingInterval: 25000,
     });
 
-    // TODO: Set up socket handlers (Steps 9-11)
-    // require('./sockets')(io);
-
-    // Basic connection logging (will be replaced in Steps 9-11)
-    io.on("connection", (socket) => {
-      console.log(`🔌 Client connected: ${socket.id}`);
-      
-      // Send connection confirmation
-      socket.emit("connected", { 
-        message: "Connected to NextQuiz server",
-        socketId: socket.id,
-      });
-
-      socket.on("disconnect", (reason) => {
-        console.log(`🔌 Client disconnected: ${socket.id} (${reason})`);
-      });
-
-      socket.on("error", (error) => {
-        console.error(`❌ Socket error for ${socket.id}:`, error);
-      });
-    });
+    // Set up socket handlers (Step 9)
+    const socketUtils = require('./sockets')(io);
 
     console.log("✅ Socket.io initialized");
     console.log("\n🚀 Server ready to accept connections!\n");

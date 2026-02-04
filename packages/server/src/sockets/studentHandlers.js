@@ -1,0 +1,324 @@
+// packages/server/src/sockets/studentHandlers.js
+// Student Socket Handlers - Step 10
+// Handle all student interactions during quiz
+
+const { get, all, run } = require("../db");
+const stateManager = require("../services/state-manager");
+
+/**
+ * Register student socket event handlers
+ * @param {Server} io - Socket.io server instance
+ * @param {Socket} socket - The connected socket
+ */
+function studentHandlers(io, socket) {
+  const user = socket.user;
+  
+  // ============================================
+  // student:join-session - Join a quiz session
+  // ============================================
+  socket.on("student:join-session", async ({ sessionCode }, callback) => {
+    try {
+      if (!sessionCode) {
+        return callback?.({ success: false, error: "Session code is required" });
+      }
+      
+      // Find session by code
+      const session = get(
+        `SELECT qs.*, q.title as quiz_title
+         FROM quiz_sessions qs
+         JOIN quizzes q ON q.id = qs.quiz_id
+         WHERE qs.session_code = ? AND qs.status != 'ended'`,
+        [sessionCode.toUpperCase()]
+      );
+      
+      if (!session) {
+        console.log(`❌ ${user.name}: Invalid session code ${sessionCode}`);
+        return callback?.({ success: false, error: "Invalid session code or session has ended" });
+      }
+      
+      // Check if student was kicked
+      const existingState = get(
+        "SELECT status FROM student_states WHERE session_id = ? AND student_id = ?",
+        [session.id, user.id]
+      );
+      
+      if (existingState?.status === "kicked") {
+        return callback?.({ success: false, error: "You have been removed from this session" });
+      }
+      
+      // Create or recover student state
+      const state = stateManager.createStudentState(session.id, user.id);
+      
+      // Get questions in student's order (without correct answers)
+      const questions = [];
+      for (const qId of state.question_order) {
+        const question = get(
+          "SELECT id, type, question_text, options, time_limit, points FROM questions WHERE id = ?",
+          [qId]
+        );
+        if (question) {
+          questions.push({
+            id: question.id,
+            type: question.type,
+            question_text: question.question_text,
+            options: JSON.parse(question.options || "[]"),
+            time_limit: question.time_limit,
+            points: question.points,
+          });
+        }
+      }
+      
+      // Join session room
+      const sessionRoom = `session:${session.id}`;
+      socket.join(sessionRoom);
+      socket.sessionId = session.id;
+      
+      // Notify teacher of student joining
+      io.to(`teacher:${session.id}`).emit("student:joined", {
+        studentId: user.id,
+        studentName: user.name,
+        studentEmail: user.email,
+        isReconnect: state.isReconnect,
+        timestamp: Date.now(),
+      });
+      
+      console.log(`👨‍🎓 ${user.name} joined session ${sessionCode} (${state.isReconnect ? 'reconnect' : 'new'})`);
+      
+      callback?.({
+        success: true,
+        session: {
+          id: session.id,
+          quiz_title: session.quiz_title,
+          status: session.status,
+          settings: JSON.parse(session.settings || "{}"),
+          started_at: session.started_at,
+        },
+        questions,
+        state: {
+          current_index: state.current_index,
+          answers: state.answers, // { questionId: { answer, timestamp } }
+          status: state.status,
+          started_at: state.started_at,
+        },
+        isReconnect: state.isReconnect,
+      });
+      
+    } catch (error) {
+      console.error(`❌ Error joining session:`, error);
+      callback?.({ success: false, error: error.message });
+    }
+  });
+
+  // ============================================
+  // student:submit-answer - Submit an answer
+  // ============================================
+  socket.on("student:submit-answer", async ({ questionId, answer }, callback) => {
+    try {
+      if (!socket.sessionId) {
+        return callback?.({ success: false, error: "Not in a session" });
+      }
+      
+      if (!questionId) {
+        return callback?.({ success: false, error: "Question ID is required" });
+      }
+      
+      if (answer === undefined || answer === null) {
+        return callback?.({ success: false, error: "Answer is required" });
+      }
+      
+      // Check session status
+      const session = get(
+        "SELECT status FROM quiz_sessions WHERE id = ?",
+        [socket.sessionId]
+      );
+      
+      if (!session || session.status !== "active") {
+        return callback?.({ 
+          success: false, 
+          error: session?.status === "paused" ? "Quiz is paused" : "Quiz is not active" 
+        });
+      }
+      
+      // Submit the answer
+      const result = stateManager.submitAnswer(
+        socket.sessionId,
+        user.id,
+        questionId,
+        answer.toString()
+      );
+      
+      // Notify teacher of answer submission
+      io.to(`teacher:${socket.sessionId}`).emit("student:answered", {
+        studentId: user.id,
+        studentName: user.name,
+        questionId,
+        answersCount: result.answers_count,
+        timestamp: result.timestamp,
+      });
+      
+      console.log(`📝 ${user.name} answered Q${questionId.slice(-4)}`);
+      
+      callback?.({
+        success: true,
+        confirmed: {
+          questionId,
+          timestamp: result.timestamp,
+        },
+      });
+      
+    } catch (error) {
+      console.error(`❌ Error submitting answer:`, error);
+      callback?.({ success: false, error: error.message });
+    }
+  });
+
+  // ============================================
+  // student:navigate - Navigate to a question
+  // ============================================
+  socket.on("student:navigate", async ({ questionIndex }, callback) => {
+    try {
+      if (!socket.sessionId) {
+        return callback?.({ success: false, error: "Not in a session" });
+      }
+      
+      if (questionIndex === undefined || questionIndex === null) {
+        return callback?.({ success: false, error: "Question index is required" });
+      }
+      
+      const result = stateManager.navigateQuestion(
+        socket.sessionId,
+        user.id,
+        questionIndex
+      );
+      
+      callback?.({
+        success: true,
+        current_index: result.current_index,
+        question_id: result.question_id,
+      });
+      
+    } catch (error) {
+      console.error(`❌ Error navigating:`, error);
+      callback?.({ success: false, error: error.message });
+    }
+  });
+
+  // ============================================
+  // student:finish-quiz - Finish and submit quiz
+  // ============================================
+  socket.on("student:finish-quiz", async (data, callback) => {
+    try {
+      if (!socket.sessionId) {
+        return callback?.({ success: false, error: "Not in a session" });
+      }
+      
+      const result = stateManager.finishQuiz(socket.sessionId, user.id);
+      
+      // Get session settings to check if results should be shown
+      const session = get(
+        "SELECT settings FROM quiz_sessions WHERE id = ?",
+        [socket.sessionId]
+      );
+      const settings = JSON.parse(session?.settings || "{}");
+      
+      // Notify teacher
+      io.to(`teacher:${socket.sessionId}`).emit("student:finished", {
+        studentId: user.id,
+        studentName: user.name,
+        score: result.score,
+        correct: result.correct,
+        total: result.total,
+        timestamp: result.finished_at,
+      });
+      
+      console.log(`🏁 ${user.name} finished quiz with score ${result.score}%`);
+      
+      // Only send detailed results if settings allow
+      if (settings.showResults !== false) {
+        callback?.({
+          success: true,
+          score: result.score,
+          correct: result.correct,
+          total: result.total,
+          earned_points: result.earned_points,
+          total_points: result.total_points,
+          details: result.details,
+          finished_at: result.finished_at,
+        });
+      } else {
+        callback?.({
+          success: true,
+          message: "Quiz submitted successfully. Results will be available from your teacher.",
+          finished_at: result.finished_at,
+        });
+      }
+      
+    } catch (error) {
+      console.error(`❌ Error finishing quiz:`, error);
+      callback?.({ success: false, error: error.message });
+    }
+  });
+
+  // ============================================
+  // student:sync-state - Get current state (for recovery)
+  // ============================================
+  socket.on("student:sync-state", async (data, callback) => {
+    try {
+      if (!socket.sessionId) {
+        return callback?.({ success: false, error: "Not in a session" });
+      }
+      
+      const recovered = stateManager.recoverStudentState(socket.sessionId, user.id);
+      
+      callback?.({
+        success: true,
+        ...recovered,
+      });
+      
+    } catch (error) {
+      console.error(`❌ Error syncing state:`, error);
+      callback?.({ success: false, error: error.message });
+    }
+  });
+
+  // ============================================
+  // student:get-question - Get a specific question
+  // ============================================
+  socket.on("student:get-question", async ({ questionId }, callback) => {
+    try {
+      if (!socket.sessionId) {
+        return callback?.({ success: false, error: "Not in a session" });
+      }
+      
+      // Verify student has access to this question
+      const state = stateManager.getStudentState(socket.sessionId, user.id);
+      if (!state || !state.question_order.includes(questionId)) {
+        return callback?.({ success: false, error: "Question not found" });
+      }
+      
+      const question = get(
+        "SELECT id, type, question_text, options, time_limit, points FROM questions WHERE id = ?",
+        [questionId]
+      );
+      
+      if (!question) {
+        return callback?.({ success: false, error: "Question not found" });
+      }
+      
+      callback?.({
+        success: true,
+        question: {
+          ...question,
+          options: JSON.parse(question.options || "[]"),
+        },
+        answered: state.answers[questionId] || null,
+      });
+      
+    } catch (error) {
+      console.error(`❌ Error getting question:`, error);
+      callback?.({ success: false, error: error.message });
+    }
+  });
+}
+
+module.exports = studentHandlers;
