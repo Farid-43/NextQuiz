@@ -1,0 +1,45 @@
+/* packages/client/src/styles/ConnectionStatus.css */
+/* Connection status banner styles */
+
+.connection-status {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  z-index: 1000;
+  animation: slideDown 0.3s ease;
+}
+
+@keyframes slideDown {
+  from {
+    transform: translateY(-100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+.connection-status.online {
+  background: #c6f6d5;
+  color: #22543d;
+}
+
+.connection-status.offline {
+  background: #fed7d7;
+  color: #742a2a;
+}
+
+.status-icon {
+  font-size: 0.75rem;
+}
+
+.status-text {
+  line-height: 1;
+}

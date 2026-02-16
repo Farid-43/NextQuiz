@@ -1,0 +1,444 @@
+// packages/client/src/db/index.js
+// Dexie.js IndexedDB database setup for offline-first quiz support
+// Step 13: Full IndexedDB implementation
+
+import Dexie from 'dexie';
+
+// Create database instance
+const db = new Dexie('NextQuizStudent');
+
+// Define schema version 1
+// Note: Only indexed fields are listed in stores()
+// Other fields are automatically stored
+db.version(1).stores({
+  // Store authentication - id is always 1 (single user)
+  auth: 'id, email',
+  
+  // Current active session info
+  currentSession: 'id, sessionId, sessionCode, status',
+  
+  // Full quiz state for crash recovery
+  quizState: 'id, sessionId',
+  
+  // Pending actions queue for offline sync
+  pendingActions: '++id, type, synced, timestamp',
+});
+
+// Export database instance
+export default db;
+
+// ============================================
+// Database Initialization
+// ============================================
+
+/**
+ * Initialize and open the database
+ * Call this when the app starts
+ */
+export async function initDatabase() {
+  try {
+    await db.open();
+    console.log('📦 IndexedDB initialized successfully');
+    return true;
+  } catch (error) {
+    console.error('❌ Failed to initialize IndexedDB:', error);
+    return false;
+  }
+}
+
+/**
+ * Check if database is ready
+ */
+export async function isDbReady() {
+  try {
+    if (!db.isOpen()) {
+      await db.open();
+    }
+    return true;
+  } catch (error) {
+    console.error('Failed to open database:', error);
+    return false;
+  }
+}
+
+/**
+ * Clear all data from the database
+ * Useful for logout or reset
+ */
+export async function clearAllData() {
+  await db.auth.clear();
+  await db.currentSession.clear();
+  await db.quizState.clear();
+  await db.pendingActions.clear();
+  console.log('🗑️ All IndexedDB data cleared');
+}
+
+// ============================================
+// Authentication Helpers
+// ============================================
+
+/**
+ * Save authentication data
+ * @param {Object} user - User object { id, email, name, role }
+ * @param {string} token - JWT token
+ */
+export async function saveAuth(user, token) {
+  await db.auth.clear(); // Clear any existing auth
+  await db.auth.put({
+    id: 1, // Always use id=1 for single user
+    ...user,
+    token,
+    savedAt: Date.now(),
+  });
+  console.log('🔐 Auth saved to IndexedDB');
+}
+
+/**
+ * Get saved authentication
+ * @returns {Object|null} Auth data or null if not found
+ */
+export async function getAuth() {
+  try {
+    const auth = await db.auth.get(1);
+    return auth || null;
+  } catch (error) {
+    console.error('Failed to get auth:', error);
+    return null;
+  }
+}
+
+/**
+ * Clear authentication (logout)
+ */
+export async function clearAuth() {
+  await db.auth.clear();
+  console.log('🔓 Auth cleared from IndexedDB');
+}
+
+/**
+ * Check if user is authenticated (has saved token)
+ */
+export async function hasStoredAuth() {
+  const auth = await getAuth();
+  return auth?.token ? true : false;
+}
+
+// ============================================
+// Session Helpers
+// ============================================
+
+/**
+ * Save current session info
+ * @param {Object} session - Session data
+ */
+export async function saveCurrentSession(session) {
+  await db.currentSession.clear();
+  await db.currentSession.put({
+    id: 1,
+    ...session,
+    joinedAt: Date.now(),
+  });
+  console.log('📋 Session saved to IndexedDB');
+}
+
+/**
+ * Get current session
+ */
+export async function getCurrentSession() {
+  try {
+    return await db.currentSession.get(1);
+  } catch (error) {
+    console.error('Failed to get session:', error);
+    return null;
+  }
+}
+
+/**
+ * Clear current session
+ */
+export async function clearCurrentSession() {
+  await db.currentSession.clear();
+}
+
+// ============================================
+// Quiz State Helpers (CRITICAL for crash recovery)
+// ============================================
+
+/**
+ * Save full quiz state for crash recovery
+ * Call this after EVERY action (answer, navigate)
+ * @param {Object} state - Full quiz state
+ */
+export async function saveQuizState(state) {
+  const quizState = {
+    id: 1,
+    sessionId: state.sessionId,
+    sessionCode: state.sessionCode,
+    quizTitle: state.quizTitle,
+    questions: state.questions,
+    questionOrder: state.questionOrder,
+    currentIndex: state.currentIndex,
+    answers: state.answers,
+    status: state.status,
+    startedAt: state.startedAt,
+    timeLimit: state.timeLimit,
+    savedAt: Date.now(),
+  };
+  
+  await db.quizState.put(quizState);
+  console.log('💾 Quiz state saved to IndexedDB');
+}
+
+/**
+ * Get saved quiz state for recovery
+ */
+export async function getQuizState() {
+  try {
+    const state = await db.quizState.get(1);
+    if (state) {
+      console.log('🔄 Quiz state recovered from IndexedDB');
+    }
+    return state || null;
+  } catch (error) {
+    console.error('Failed to get quiz state:', error);
+    return null;
+  }
+}
+
+/**
+ * Update specific field in quiz state
+ * @param {Object} updates - Fields to update
+ */
+export async function updateQuizState(updates) {
+  const current = await getQuizState();
+  if (current) {
+    await db.quizState.update(1, {
+      ...updates,
+      savedAt: Date.now(),
+    });
+  }
+}
+
+/**
+ * Save answer to quiz state
+ * @param {string} questionId - Question ID
+ * @param {any} answer - The answer value
+ */
+export async function saveAnswer(questionId, answer) {
+  const state = await getQuizState();
+  if (state) {
+    const answers = state.answers || {};
+    answers[questionId] = {
+      answer,
+      timestamp: Date.now(),
+      synced: false,
+    };
+    await db.quizState.update(1, {
+      answers,
+      savedAt: Date.now(),
+    });
+    console.log(`✅ Answer saved for question ${questionId}`);
+  }
+}
+
+/**
+ * Mark answer as synced with server
+ * @param {string} questionId - Question ID
+ */
+export async function markAnswerSynced(questionId) {
+  const state = await getQuizState();
+  if (state && state.answers?.[questionId]) {
+    state.answers[questionId].synced = true;
+    await db.quizState.update(1, {
+      answers: state.answers,
+    });
+  }
+}
+
+/**
+ * Update current question index
+ * @param {number} index - New question index
+ */
+export async function saveCurrentIndex(index) {
+  await db.quizState.update(1, {
+    currentIndex: index,
+    savedAt: Date.now(),
+  });
+}
+
+/**
+ * Clear quiz state (when quiz is complete)
+ */
+export async function clearQuizState() {
+  await db.quizState.clear();
+  console.log('🗑️ Quiz state cleared from IndexedDB');
+}
+
+/**
+ * Check if there's a recoverable quiz state
+ */
+export async function hasRecoverableState() {
+  const state = await getQuizState();
+  return state !== null && state.status !== 'finished';
+}
+
+// ============================================
+// Pending Actions Queue (Offline Sync)
+// ============================================
+
+/**
+ * Queue an action for later sync when offline
+ * @param {string} type - Action type (e.g., 'submit-answer', 'navigate')
+ * @param {Object} payload - Action payload
+ */
+export async function queueAction(type, payload) {
+  await db.pendingActions.add({
+    type,
+    payload,
+    timestamp: Date.now(),
+    synced: false,
+    attempts: 0,
+  });
+  console.log(`📤 Action queued: ${type}`);
+}
+
+/**
+ * Get all pending (unsynced) actions
+ */
+export async function getPendingActions() {
+  return await db.pendingActions
+    .where('synced')
+    .equals(0) // false stored as 0 in IndexedDB
+    .sortBy('timestamp');
+}
+
+/**
+ * Get count of pending actions
+ */
+export async function getPendingActionsCount() {
+  return await db.pendingActions
+    .where('synced')
+    .equals(0)
+    .count();
+}
+
+/**
+ * Mark an action as synced
+ * @param {number} id - Action ID
+ */
+export async function markActionSynced(id) {
+  await db.pendingActions.update(id, { synced: true });
+  console.log(`✅ Action ${id} marked as synced`);
+}
+
+/**
+ * Increment retry attempts for an action
+ * @param {number} id - Action ID
+ */
+export async function incrementActionAttempts(id) {
+  const action = await db.pendingActions.get(id);
+  if (action) {
+    await db.pendingActions.update(id, {
+      attempts: (action.attempts || 0) + 1,
+    });
+  }
+}
+
+/**
+ * Remove actions that exceeded max retry attempts
+ * @param {number} maxAttempts - Maximum retry attempts
+ */
+export async function removeFailedActions(maxAttempts = 5) {
+  const failed = await db.pendingActions
+    .where('attempts')
+    .above(maxAttempts)
+    .toArray();
+  
+  for (const action of failed) {
+    await db.pendingActions.delete(action.id);
+    console.warn(`⚠️ Removed failed action: ${action.type}`);
+  }
+  
+  return failed.length;
+}
+
+/**
+ * Clear all synced actions (cleanup)
+ */
+export async function clearSyncedActions() {
+  const count = await db.pendingActions
+    .where('synced')
+    .equals(1) // true stored as 1
+    .delete();
+  console.log(`🗑️ Cleared ${count} synced actions`);
+  return count;
+}
+
+/**
+ * Clear all pending actions
+ */
+export async function clearAllPendingActions() {
+  await db.pendingActions.clear();
+}
+
+// ============================================
+// Sync Queue Processor
+// ============================================
+
+/**
+ * Process pending actions queue
+ * Call this when connection is restored
+ * @param {Function} sendAction - Function to send action to server
+ * @returns {Object} Result { synced, failed }
+ */
+export async function processPendingActions(sendAction) {
+  const pending = await getPendingActions();
+  let synced = 0;
+  let failed = 0;
+  
+  for (const action of pending) {
+    try {
+      await sendAction(action.type, action.payload);
+      await markActionSynced(action.id);
+      synced++;
+    } catch (error) {
+      console.error(`Failed to sync action ${action.id}:`, error);
+      await incrementActionAttempts(action.id);
+      failed++;
+    }
+  }
+  
+  // Cleanup synced actions
+  await clearSyncedActions();
+  
+  // Remove actions that failed too many times
+  await removeFailedActions();
+  
+  console.log(`📥 Sync complete: ${synced} synced, ${failed} failed`);
+  return { synced, failed };
+}
+
+// ============================================
+// Debug Helpers
+// ============================================
+
+/**
+ * Get full database state for debugging
+ */
+export async function getDebugState() {
+  return {
+    auth: await db.auth.toArray(),
+    currentSession: await db.currentSession.toArray(),
+    quizState: await db.quizState.toArray(),
+    pendingActions: await db.pendingActions.toArray(),
+  };
+}
+
+/**
+ * Log database state to console
+ */
+export async function logDebugState() {
+  const state = await getDebugState();
+  console.log('📊 IndexedDB State:', state);
+  return state;
+}

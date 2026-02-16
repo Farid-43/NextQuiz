@@ -1,0 +1,466 @@
+// packages/client/src/stores/quizStore.js
+// Zustand store for quiz state with crash recovery via IndexedDB
+// Step 14: Full implementation
+
+import { create } from 'zustand';
+import {
+    clearCurrentSession,
+    clearQuizState,
+    getQuizState,
+    queueAction,
+    saveAnswer as saveAnswerToDb,
+    saveCurrentIndex,
+    saveCurrentSession,
+    saveQuizState,
+} from '../db/index.js';
+
+/**
+ * Quiz Store
+ * Manages all quiz-related state with automatic IndexedDB persistence
+ * for crash recovery and offline support.
+ */
+const useQuizStore = create((set, get) => ({
+  // ============================================
+  // Session State
+  // ============================================
+  session: null,          // Session object from server
+  sessionId: null,        // Session ID
+  sessionCode: null,      // 6-character join code
+
+  // ============================================
+  // Quiz State
+  // ============================================
+  quizTitle: null,        // Quiz title
+  questions: [],          // Array of questions (in shuffled order)
+  questionOrder: [],      // Original indices for server sync
+  currentIndex: 0,        // Current question index
+  answers: {},            // { questionId: { answer, timestamp, synced } }
+  
+  // ============================================
+  // Status & Timing
+  // ============================================
+  status: 'idle',         // idle | waiting | active | paused | finished | kicked
+  startedAt: null,        // Quiz start timestamp
+  timeLimit: null,        // Time limit in seconds (null = no limit)
+  timeRemaining: null,    // Remaining time (updated by timer)
+  serverTimeOffset: 0,    // Offset between server and client time
+  
+  // ============================================
+  // Results
+  // ============================================
+  results: null,          // Final quiz results
+
+  // ============================================
+  // Recovery Flag
+  // ============================================
+  isRecovered: false,     // True if state was restored from IndexedDB
+
+  // ============================================
+  // Session Actions
+  // ============================================
+
+  /**
+   * Set session after joining
+   * @param {Object} session - Session data from server
+   */
+  setSession: async (session) => {
+    set({
+      session,
+      sessionId: session.id,
+      sessionCode: session.code || session.sessionCode,
+      quizTitle: session.quizTitle || session.title,
+      status: 'waiting',
+    });
+
+    // Save to IndexedDB
+    await saveCurrentSession({
+      sessionId: session.id,
+      sessionCode: session.code || session.sessionCode,
+      quizTitle: session.quizTitle || session.title,
+      status: 'waiting',
+    });
+  },
+
+  /**
+   * Set questions after quiz starts
+   * @param {Array} questions - Shuffled questions array
+   * @param {Array} questionOrder - Original order indices (for server mapping)
+   */
+  setQuestions: async (questions, questionOrder = null) => {
+    const order = questionOrder || questions.map((_, i) => i);
+    
+    set({
+      questions,
+      questionOrder: order,
+    });
+
+    // Save full state to IndexedDB
+    await get().saveStateLocally();
+  },
+
+  // ============================================
+  // Answer Actions
+  // ============================================
+
+  /**
+   * Submit answer for current question
+   * @param {string} questionId - Question ID
+   * @param {any} answer - Answer value (string, array for multiple choice, etc.)
+   * @param {boolean} isOnline - Whether currently connected to server
+   */
+  submitAnswer: async (questionId, answer, isOnline = true) => {
+    const { answers } = get();
+    
+    // Create answer object with metadata
+    const answerObj = {
+      answer,
+      timestamp: Date.now(),
+      synced: isOnline, // Mark as synced if online
+    };
+
+    // Update state
+    const newAnswers = {
+      ...answers,
+      [questionId]: answerObj,
+    };
+    set({ answers: newAnswers });
+
+    // Save to IndexedDB immediately (crash protection)
+    await saveAnswerToDb(questionId, answer);
+
+    // If offline, queue for later sync
+    if (!isOnline) {
+      await queueAction('SUBMIT_ANSWER', {
+        questionId,
+        answer,
+        timestamp: answerObj.timestamp,
+      });
+      console.log('📤 Answer queued for sync:', questionId);
+    }
+
+    // Also save full state
+    await get().saveStateLocally();
+  },
+
+  /**
+   * Mark an answer as synced with server
+   * @param {string} questionId - Question ID
+   */
+  markAnswerSynced: (questionId) => {
+    const { answers } = get();
+    if (answers[questionId]) {
+      set({
+        answers: {
+          ...answers,
+          [questionId]: {
+            ...answers[questionId],
+            synced: true,
+          },
+        },
+      });
+    }
+  },
+
+  /**
+   * Get answer for a specific question
+   * @param {string} questionId - Question ID
+   * @returns {any} Answer value or undefined
+   */
+  getAnswer: (questionId) => {
+    const { answers } = get();
+    return answers[questionId]?.answer;
+  },
+
+  /**
+   * Get count of answered questions
+   */
+  getAnsweredCount: () => {
+    const { answers } = get();
+    return Object.keys(answers).length;
+  },
+
+  /**
+   * Get count of unsynced answers
+   */
+  getUnsyncedCount: () => {
+    const { answers } = get();
+    return Object.values(answers).filter(a => !a.synced).length;
+  },
+
+  // ============================================
+  // Navigation Actions
+  // ============================================
+
+  /**
+   * Navigate to specific question by index
+   * @param {number} index - Question index
+   */
+  goToQuestion: async (index) => {
+    const { questions } = get();
+    
+    if (index >= 0 && index < questions.length) {
+      set({ currentIndex: index });
+      await saveCurrentIndex(index);
+    }
+  },
+
+  /**
+   * Go to next question
+   */
+  nextQuestion: async () => {
+    const { currentIndex, questions } = get();
+    
+    if (currentIndex < questions.length - 1) {
+      const newIndex = currentIndex + 1;
+      set({ currentIndex: newIndex });
+      await saveCurrentIndex(newIndex);
+    }
+  },
+
+  /**
+   * Go to previous question
+   */
+  prevQuestion: async () => {
+    const { currentIndex } = get();
+    
+    if (currentIndex > 0) {
+      const newIndex = currentIndex - 1;
+      set({ currentIndex: newIndex });
+      await saveCurrentIndex(newIndex);
+    }
+  },
+
+  // ============================================
+  // Quiz Lifecycle Actions
+  // ============================================
+
+  /**
+   * Start quiz (triggered by teacher via socket)
+   * @param {number} startTime - Server start timestamp
+   * @param {number} timeLimit - Time limit in seconds
+   */
+  startQuiz: async (startTime, timeLimit = null) => {
+    set({
+      status: 'active',
+      startedAt: startTime || Date.now(),
+      timeLimit,
+      timeRemaining: timeLimit,
+    });
+
+    await get().saveStateLocally();
+    console.log('🚀 Quiz started!');
+  },
+
+  /**
+   * Pause quiz (triggered by teacher)
+   */
+  pauseQuiz: async () => {
+    set({ status: 'paused' });
+    await get().saveStateLocally();
+    console.log('⏸️ Quiz paused');
+  },
+
+  /**
+   * Resume quiz (triggered by teacher)
+   * @param {number} remainingTime - Remaining time in seconds
+   */
+  resumeQuiz: async (remainingTime) => {
+    set({
+      status: 'active',
+      timeRemaining: remainingTime,
+    });
+    await get().saveStateLocally();
+    console.log('▶️ Quiz resumed');
+  },
+
+  /**
+   * Update remaining time (called by timer)
+   * @param {number} seconds - Remaining seconds
+   */
+  updateTimeRemaining: (seconds) => {
+    set({ timeRemaining: seconds });
+  },
+
+  /**
+   * End quiz and show results
+   * @param {Object} results - Results from server
+   */
+  endQuiz: async (results = null) => {
+    set({
+      status: 'finished',
+      results,
+    });
+
+    // Clear quiz state from IndexedDB (no longer needed for recovery)
+    await clearQuizState();
+    await clearCurrentSession();
+    
+    console.log('🏁 Quiz finished!');
+  },
+
+  /**
+   * Handle being kicked from session
+   * @param {string} reason - Kick reason
+   */
+  kicked: async (reason) => {
+    set({
+      status: 'kicked',
+      results: { kicked: true, reason },
+    });
+
+    await clearQuizState();
+    await clearCurrentSession();
+    
+    console.log('🚫 Kicked from quiz:', reason);
+  },
+
+  // ============================================
+  // Persistence Actions
+  // ============================================
+
+  /**
+   * Save current state to IndexedDB
+   * Call this after any important state change
+   */
+  saveStateLocally: async () => {
+    const state = get();
+    
+    await saveQuizState({
+      sessionId: state.sessionId,
+      sessionCode: state.sessionCode,
+      quizTitle: state.quizTitle,
+      questions: state.questions,
+      questionOrder: state.questionOrder,
+      currentIndex: state.currentIndex,
+      answers: state.answers,
+      status: state.status,
+      startedAt: state.startedAt,
+      timeLimit: state.timeLimit,
+    });
+  },
+
+  /**
+   * Restore state from IndexedDB
+   * Call this on app start if user was in active quiz
+   * @returns {Object|null} Recovered state or null
+   */
+  restoreFromLocal: async () => {
+    try {
+      const savedState = await getQuizState();
+      
+      if (savedState && savedState.status !== 'finished') {
+        set({
+          sessionId: savedState.sessionId,
+          sessionCode: savedState.sessionCode,
+          quizTitle: savedState.quizTitle,
+          questions: savedState.questions || [],
+          questionOrder: savedState.questionOrder || [],
+          currentIndex: savedState.currentIndex || 0,
+          answers: savedState.answers || {},
+          status: savedState.status || 'active',
+          startedAt: savedState.startedAt,
+          timeLimit: savedState.timeLimit,
+          isRecovered: true,
+        });
+        
+        console.log('🔄 Quiz state restored from IndexedDB');
+        return savedState;
+      }
+      
+      return null;
+    } catch (error) {
+      console.error('❌ Failed to restore quiz state:', error);
+      return null;
+    }
+  },
+
+  /**
+   * Check if there's a recoverable quiz session
+   * @returns {boolean}
+   */
+  hasRecoverableSession: async () => {
+    try {
+      const savedState = await getQuizState();
+      return savedState !== null && savedState.status !== 'finished';
+    } catch {
+      return false;
+    }
+  },
+
+  // ============================================
+  // Reset Action
+  // ============================================
+
+  /**
+   * Reset all quiz state (on logout or after results viewed)
+   */
+  reset: async () => {
+    // Clear IndexedDB
+    await clearQuizState();
+    await clearCurrentSession();
+
+    // Reset store
+    set({
+      session: null,
+      sessionId: null,
+      sessionCode: null,
+      quizTitle: null,
+      questions: [],
+      questionOrder: [],
+      currentIndex: 0,
+      answers: {},
+      status: 'idle',
+      startedAt: null,
+      timeLimit: null,
+      timeRemaining: null,
+      results: null,
+      isRecovered: false,
+    });
+    
+    console.log('🗑️ Quiz state reset');
+  },
+}));
+
+export default useQuizStore;
+
+// ============================================
+// Selector Hooks (for performance optimization)
+// ============================================
+
+/**
+ * Get current question
+ */
+export const useCurrentQuestion = () => useQuizStore((state) => 
+  state.questions[state.currentIndex] || null
+);
+
+/**
+ * Get quiz status
+ */
+export const useQuizStatus = () => useQuizStore((state) => state.status);
+
+/**
+ * Get answer for specific question
+ */
+export const useQuestionAnswer = (questionId) => useQuizStore((state) => 
+  state.answers[questionId]?.answer
+);
+
+/**
+ * Get progress info
+ */
+export const useQuizProgress = () => useQuizStore((state) => ({
+  current: state.currentIndex + 1,
+  total: state.questions.length,
+  answered: Object.keys(state.answers).length,
+}));
+
+/**
+ * Get time remaining
+ */
+export const useTimeRemaining = () => useQuizStore((state) => state.timeRemaining);
+
+/**
+ * Check if recovered session
+ */
+export const useIsRecovered = () => useQuizStore((state) => state.isRecovered);

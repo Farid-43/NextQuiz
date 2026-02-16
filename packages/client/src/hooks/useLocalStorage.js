@@ -1,0 +1,34 @@
+// packages/client/src/hooks/useLocalStorage.js
+// Hook to sync state with localStorage
+
+import { useEffect, useState } from 'react';
+
+export function useLocalStorage(key, initialValue) {
+  // Get initial value from localStorage or use provided default
+  const [storedValue, setStoredValue] = useState(() => {
+    try {
+      const item = localStorage.getItem(key);
+      return item ? JSON.parse(item) : initialValue;
+    } catch (error) {
+      console.error(`Error reading localStorage key "${key}":`, error);
+      return initialValue;
+    }
+  });
+
+  // Update localStorage when value changes
+  useEffect(() => {
+    try {
+      if (storedValue === undefined) {
+        localStorage.removeItem(key);
+      } else {
+        localStorage.setItem(key, JSON.stringify(storedValue));
+      }
+    } catch (error) {
+      console.error(`Error setting localStorage key "${key}":`, error);
+    }
+  }, [key, storedValue]);
+
+  return [storedValue, setStoredValue];
+}
+
+export default useLocalStorage;
