@@ -8,28 +8,35 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'mask-icon.svg'],
+      includeAssets: ['favicon.svg', 'pwa-192x192.svg', 'pwa-512x512.svg'],
       manifest: {
-        name: 'NextQuiz - Student',
+        name: 'NextQuiz',
         short_name: 'NextQuiz',
-        description: 'Take quizzes offline with crash recovery',
-        theme_color: '#4F46E5',
-        background_color: '#ffffff',
+        description: 'Offline-first quiz system for classrooms',
+        theme_color: '#667eea',
+        background_color: '#f5f7fa',
         display: 'standalone',
+        orientation: 'portrait',
+        start_url: '/',
+        scope: '/',
         icons: [
           {
-            src: 'pwa-192x192.png',
+            src: 'pwa-192x192.svg',
             sizes: '192x192',
-            type: 'image/png',
+            type: 'image/svg+xml',
+            purpose: 'any maskable',
           },
           {
-            src: 'pwa-512x512.png',
+            src: 'pwa-512x512.svg',
             sizes: '512x512',
-            type: 'image/png',
+            type: 'image/svg+xml',
+            purpose: 'any maskable',
           },
         ],
       },
       workbox: {
+        // Precache all static assets
+        globPatterns: ['**/*.{js,css,html,svg,png,ico,woff,woff2}'],
         // Cache the API responses for offline support
         runtimeCaching: [
           {
@@ -37,9 +44,13 @@ export default defineConfig({
             handler: 'NetworkFirst',
             options: {
               cacheName: 'api-cache',
+              networkTimeoutSeconds: 10,
               expiration: {
                 maxEntries: 100,
                 maxAgeSeconds: 60 * 60 * 24, // 24 hours
+              },
+              cacheableResponse: {
+                statuses: [0, 200],
               },
             },
           },
