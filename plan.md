@@ -139,11 +139,11 @@ Use this table to track who is doing which step:
 | 14   | Zustand Stores                | Teammate A  | ✅ Complete | 2026-02-04     |
 | 15   | Socket.io Client Service      | Teammate A  | ✅ Complete | 2026-02-04     |
 | 16   | Student UI Components         | Teammate A  | ✅ Complete | 2026-02-04     |
-| 17   | Electron Main Process         |             | ⏳ Pending  |                |
-| 18   | Teacher Dashboard             |             | ⏳ Pending  |                |
-| 19   | Quiz Editor                   |             | ⏳ Pending  |                |
-| 20   | Live Quiz Monitor             |             | ⏳ Pending  |                |
-| 21   | Student Management            |             | ⏳ Pending  |                |
+| 17   | Electron Main Process         |             | ✅ Done     |                |
+| 18   | Teacher Dashboard             |             | ✅ Done     |                |
+| 19   | Quiz Editor                   |             | ✅ Done     |                |
+| 20   | Live Quiz Monitor             |             | ✅ Done     |                |
+| 21   | Student Management            |             | ✅ Done     |                |
 | 22   | Results & Analytics Page      |             | ⏳ Pending  |                |
 | 23   | Critical Path Testing         |             | ⏳ Pending  |                |
 | 24   | Build & Package Electron      |             | ⏳ Pending  |                |

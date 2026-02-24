@@ -1,0 +1,65 @@
+{
+  "name": "@nextquiz/teacher-app",
+  "version": "1.0.0",
+  "description": "NextQuiz Teacher Desktop App - Electron-based quiz management dashboard",
+  "main": "main.js",
+  "scripts": {
+    "dev": "set NODE_ENV=development&& electron .",
+    "dev:renderer": "cd renderer && npx vite --port 5174",
+    "start": "electron .",
+    "build": "electron-builder",
+    "build:win": "electron-builder --win",
+    "build:mac": "electron-builder --mac",
+    "build:linux": "electron-builder --linux"
+  },
+  "dependencies": {
+    "electron-is-dev": "^2.0.0"
+  },
+  "devDependencies": {
+    "electron": "^28.0.0",
+    "electron-builder": "^24.0.0"
+  },
+  "build": {
+    "appId": "com.nextquiz.teacher",
+    "productName": "NextQuiz Teacher",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**/*",
+      "assets/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "../server",
+        "to": "server",
+        "filter": [
+          "**/*",
+          "!node_modules/**/*"
+        ]
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "assets/icon.png"
+    },
+    "mac": {
+      "target": "dmg",
+      "icon": "assets/icon.png"
+    },
+    "linux": {
+      "target": "AppImage",
+      "icon": "assets/icon.png"
+    }
+  },
+  "keywords": [
+    "quiz",
+    "teacher",
+    "electron",
+    "desktop"
+  ],
+  "author": "NextQuiz Team",
+  "license": "MIT"
+}

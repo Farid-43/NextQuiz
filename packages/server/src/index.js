@@ -125,7 +125,10 @@ async function start() {
     // Question management routes (Step 7)
     fastify.register(require('./routes/questions'), { prefix: '/api/quiz' });
     
-    // TODO: Register more route modules (Step 8)
+    // Student management routes (Step 21)
+    fastify.register(require('./routes/students'), { prefix: '/api/students' });
+
+    // TODO: Register more route modules
     // fastify.register(require('./routes/results'), { prefix: '/api/results' });
 
     // Catch-all route for SPA - serve index.html for client-side routing
@@ -164,6 +167,11 @@ async function start() {
 
     console.log("✅ Socket.io initialized");
     console.log("\n🚀 Server ready to accept connections!\n");
+
+    // Notify parent process (Electron) that server is ready
+    if (process.send) {
+      process.send({ type: 'ready', port: Number(port) });
+    }
 
   } catch (error) {
     console.error("❌ Failed to start server:", error);

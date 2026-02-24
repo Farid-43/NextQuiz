@@ -337,6 +337,32 @@ async function quizRoutes(fastify, options) {
   });
 
   // ============================================
+  // GET /api/quiz/sessions - List all sessions for this teacher
+  // ============================================
+  fastify.get("/sessions", { preHandler: authenticateTeacher }, async (request, reply) => {
+    const teacherId = request.user.id;
+
+    const sessions = all(
+      `SELECT qs.id, qs.quiz_id, qs.session_code, qs.status, qs.settings,
+              qs.started_at, qs.ended_at, qs.created_at,
+              q.title as quiz_title,
+              (SELECT COUNT(*) FROM student_states ss WHERE ss.session_id = qs.id) as student_count
+       FROM quiz_sessions qs
+       JOIN quizzes q ON q.id = qs.quiz_id
+       WHERE q.teacher_id = ?
+       ORDER BY qs.created_at DESC`,
+      [teacherId]
+    );
+
+    const parsed = sessions.map(s => ({
+      ...s,
+      settings: JSON.parse(s.settings || "{}"),
+    }));
+
+    return reply.send({ success: true, sessions: parsed });
+  });
+
+  // ============================================
   // GET /api/quiz/session/:sessionId - Get live session data
   // ============================================
   fastify.get("/session/:sessionId", { preHandler: authenticateTeacher }, async (request, reply) => {

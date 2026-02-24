@@ -1,7 +1,7 @@
 # 📋 NextQuiz Development Progress Report
 
 > **Document Created:** February 4, 2026  
-> **Last Updated:** February 4, 2026  
+> **Last Updated:** February 24, 2026  
 > **Project:** NextQuiz - LAN-Based Offline Quiz System  
 > **Team:** 2 Members (Teammate A & Teammate B)
 
@@ -10,14 +10,14 @@
 ## 📊 Current Progress Overview
 
 ```
-Progress: █████████████████░░░░░░░░ 64% Complete (16/25 Steps)
+Progress: ████████████████████░░░░░ 84% Complete (21/25 Steps)
 
 ✅ Phase 1: Project Setup (Steps 1-3)     - COMPLETE
 ✅ Phase 2: Server Core (Steps 4-8)       - COMPLETE
 ✅ Phase 3: Real-time (Steps 9-11)        - COMPLETE
-✅ Phase 4: Student Client (Steps 12-16)  - COMPLETE ← NEW!
-⏳ Phase 5: Teacher App (Steps 17-21)     - PENDING
-⏳ Phase 6: Testing & Polish (Steps 22-25) - PENDING
+✅ Phase 4: Student Client (Steps 12-16)  - COMPLETE
+✅ Phase 5: Teacher App (Steps 17-21)     - COMPLETE ← NEW!
+⏳ Phase 6: Testing & Polish (Steps 22-25) - IN PROGRESS (Step 22 remaining)
 ```
 
 ---
@@ -26,14 +26,19 @@ Progress: █████████████████░░░░░░�
 
 ### The Big Picture
 
-We've completed the **entire backend AND student frontend** of NextQuiz. This means:
+We've completed the **entire backend, student frontend, AND teacher desktop app** of NextQuiz. This means:
 
 - ✅ Database is set up and crash-safe
 - ✅ Server can handle all API requests
 - ✅ Real-time communication (WebSockets) is ready
 - ✅ Students and teachers can connect via sockets
 - ✅ Student PWA is complete with mobile-first UI!
-- ❌ Teacher Electron app (that's Phase 5)
+- ✅ Teacher Electron desktop app is complete!
+- ✅ Quiz editor with drag-drop reordering and CSV/Excel import
+- ✅ Live quiz monitor with real-time WebSocket updates
+- ✅ Full student management (CRUD, bulk import, bulk actions)
+- ⏳ Results & Analytics page (placeholder — Step 22)
+- ⏳ Testing, Build, and Documentation (Steps 23-25)
 
 ```
 CURRENT STATE:
@@ -49,14 +54,19 @@ CURRENT STATE:
 │  │  └───────────┘ └───────────┘ └───────────────────┘  │   │
 │  └─────────────────────────────────────────────────────┘   │
 │                           │                                 │
-│                           ▼                                 │
-│  ┌─────────────────────────────────────────────────────┐   │
-│  │                    CLIENTS                           │   │
-│  │  ┌─────────────────┐     ┌─────────────────────┐    │   │
-│  │  │ Student PWA     │     │ Teacher Electron    │    │   │
-│  │  │ ✅ COMPLETE!    │     │ ⏳ Next Phase       │    │   │
-│  │  └─────────────────┘     └─────────────────────┘    │   │
-│  └─────────────────────────────────────────────────────┘   │
+│              ┌────────────┼────────────┐                    │
+│              ▼                         ▼                    │
+│  ┌──────────────────────┐  ┌────────────────────────┐      │
+│  │ Student PWA          │  │ Teacher Electron App   │      │
+│  │ ✅ COMPLETE!         │  │ ✅ COMPLETE!           │      │
+│  │                      │  │                        │      │
+│  │ • Login & Register   │  │ • Dashboard            │      │
+│  │ • Join Quiz (code)   │  │ • Quiz Editor          │      │
+│  │ • Take Quiz          │  │ • Live Monitor         │      │
+│  │ • View Results       │  │ • Student Management   │      │
+│  │ • Offline Support    │  │ • Sessions List        │      │
+│  │ • Crash Recovery     │  │ • Embedded Server      │      │
+│  └──────────────────────┘  └────────────────────────┘      │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -790,72 +800,411 @@ kicked   → Removed by teacher
 
 ---
 
-## 🚀 What's Coming Next
+## ✅ Phase 5: Teacher Electron App (Steps 17-21) — COMPLETE!
 
-### Phase 5: Teacher Electron App (Steps 17-21)
-
-**This is the next phase!**
-
-#### Step 17: Set Up Electron Main Process
-
-- Create desktop application
-- Embed the server inside
-- System tray integration
-
-#### Step 18: Build Teacher Dashboard
-
-- Overview of all quizzes
-- Quick actions
-- Recent sessions
-
-#### Step 19: Create Quiz Editor
-
-- Add/edit questions
-- Import from CSV/Excel
-- Preview quiz
-
-#### Step 20: Build Live Monitor
-
-- Real-time student progress
-- Kick students
-- Pause/resume controls
-
-#### Step 21: Implement Results & Analytics
-
-- Score distribution charts
-- Per-question analysis
-- Export to CSV/Excel
-
-**🎉 After Step 21:** Teacher has full control!
-**🎉 After Step 21:** Teacher has full control!
+**Completed by:** February 24, 2026
 
 ---
 
+### Step 17: Set Up Electron Main Process ✅
+
+**What we did:**
+
+- Created a full Electron desktop application shell
+- Embedded the Fastify server as a child process (fork)
+- Implemented system tray integration with server status
+- Set up IPC (Inter-Process Communication) bridge via preload script
+- Added single-instance lock to prevent duplicate app windows
+- Configured auto-restart if the server crashes
+
+**Why we did it:**
+The teacher needs a **standalone desktop app** — not just a browser tab. Electron lets us:
+
+1. **Embed the server directly** inside the app, so the teacher doesn't need to run terminal commands
+2. **System tray** keeps the server running even when the window is minimized
+3. **IPC bridge** lets the React UI communicate with the Electron main process securely (e.g., get LAN IPs, restart server)
+4. **Single-instance lock** prevents the teacher from accidentally opening two servers on the same port
+5. **Auto-restart on crash** means the quiz session keeps going even if the server process dies unexpectedly
+
+**How the embedded server works:**
+
+```
+┌──────────────────────────────────┐
+│       ELECTRON MAIN PROCESS      │
+│                                   │
+│  1. app.whenReady()               │
+│  2. createWindow()  → BrowserWindow (loads renderer)
+│  3. createTray()    → System tray icon
+│  4. startServer()   → fork('server/src/index.js')
+│                                   │
+│  Server ←→ Main Process (IPC)     │
+│  Main Process ←→ Renderer (preload bridge)
+│                                   │
+│  On crash → auto-restart in 3s    │
+│  On quit  → stopServer() + cleanup│
+└──────────────────────────────────┘
+```
+
+**Preload bridge (security best practice):**
+Instead of giving the renderer full Node.js access (dangerous), we expose only specific methods:
+
+```javascript
+// preload.js - Only these methods are available in the browser
+window.electronAPI = {
+  getServerIPs()      // Get LAN addresses for students
+  getServerStatus()   // Check if server is running
+  restartServer()     // Restart the embedded server
+  stopServer()        // Stop the server
+  getAppInfo()        // App version/platform info
+  onServerStatus(cb)  // Listen for server status changes
+  onServerError(cb)   // Listen for server errors
+  isElectron: true    // Quick check if running in Electron
+}
+```
+
+**Build configuration:**
+The `package.json` includes `electron-builder` config for packaging:
+
+- Windows: NSIS installer (`.exe`)
+- macOS: DMG
+- Linux: AppImage
+- Server code is bundled as `extraResources` so it ships alongside the app
+
+**Files created:**
+
+| File | Lines | Purpose |
+|------|-------|---------|
+| `packages/teacher-app/main.js` | 382 | Electron main process — window, tray, server management, IPC handlers |
+| `packages/teacher-app/preload.js` | 68 | Secure IPC bridge between main and renderer |
+| `packages/teacher-app/package.json` | 66 | App config with electron-builder scripts |
+
+---
+
+### Step 18: Build Teacher Dashboard & Auth ✅
+
+**What we did:**
+
+- Created the React renderer app with Vite inside `teacher-app/renderer/`
+- Built a login page with **two modes** — "Login" (returning teacher) and "First-Time Setup" (creates the teacher account)
+- Built a comprehensive dashboard showing server status, LAN IPs, quiz stats, and quick actions
+- Created a sidebar navigation layout with all routes
+- Implemented `AuthContext` for session management with localStorage persistence
+- Built a reusable API service that wraps `fetch` with Bearer token auth
+
+**Why we did it:**
+
+1. **Two login modes** — On first launch, there's no teacher account in the database. The "Setup" mode calls `/api/auth/teacher/setup` with a setup key (`nextquiz-setup-2026`) to create the initial teacher. After that, only "Login" mode is needed.
+2. **AuthContext** — React Context provides global auth state. It automatically checks if a stored token is still valid on app load, and only allows teacher-role users (students who try to log in here get rejected).
+3. **Dashboard** — The teacher needs an at-a-glance view: Is the server running? What's the LAN IP students should connect to? How many quizzes exist? Are there active sessions?
+4. **Sidebar layout** — All teacher pages (Dashboard, Quizzes, Sessions, Students, Results) are accessible from a persistent sidebar, with the teacher's name and a logout button at the bottom.
+
+**Login flow:**
+
+```
+First-Time Setup:
+1. Teacher enters name, email, password, setup key
+2. Frontend calls POST /api/auth/teacher/setup
+3. Server verifies setup key = "nextquiz-setup-2026"
+4. Server creates teacher account with role='teacher'
+5. Frontend then calls POST /api/auth/login with same credentials
+6. Token stored in localStorage → Dashboard loads
+
+Returning Login:
+1. Teacher enters email + password
+2. Frontend calls POST /api/auth/login
+3. Server verifies role === 'teacher' (students rejected here)
+4. Token stored → Dashboard loads
+```
+
+**Dashboard features:**
+
+```
+┌─────────────────────────────────────────────────────────┐
+│  📡 NextQuiz - Teacher Dashboard                        │
+├──────────┬──────────────────────────────────────────────┤
+│          │                                              │
+│ 🏠 Dash  │  ┌────────────┐ ┌──────────┐ ┌──────────┐  │
+│ 📝 Quiz  │  │ Server     │ │ Quick    │ │ Stats    │  │
+│ ➕ Create│  │ Status: ✅ │ │ Actions  │ │ 5 quizzes│  │
+│ 📡 Sess  │  │ IP: 192..  │ │ + Create │ │ 50 Q's   │  │
+│ 👥 Stud  │  │ Port: 3000 │ │ 📋 View  │ │          │  │
+│ 📊 Resul │  └────────────┘ └──────────┘ └──────────┘  │
+│          │                                              │
+│ ──────── │  ┌──────────────────────────────────────┐    │
+│ Teacher  │  │ Recent Quizzes                       │    │
+│ Email    │  │ • Biology Final (10 Q) — Edit | Start│    │
+│ [Logout] │  │ • Math Test (20 Q)    — Edit | Start│    │
+│          │  └──────────────────────────────────────┘    │
+└──────────┴──────────────────────────────────────────────┘
+```
+
+**Electron ↔ Browser compatibility:**
+The dashboard checks `window.electronAPI` — if it exists (running in Electron), it fetches real LAN IPs and server status from the main process. If not (running as standalone Vite dev server), it falls back to assuming `localhost:3000`. This lets developers test the teacher UI in a regular browser during development.
+
+**Files created:**
+
+| File | Lines | Purpose |
+|------|-------|---------|
+| `renderer/src/App.jsx` | 88 | React Router with protected/auth routes |
+| `renderer/src/main.jsx` | 12 | React entry point |
+| `renderer/src/pages/Login.jsx` | 143 | Login + First-Time Setup with toggle |
+| `renderer/src/pages/Dashboard.jsx` | 256 | Server status, LAN IPs, quiz stats, quick actions |
+| `renderer/src/components/Layout.jsx` | 61 | Sidebar nav + main content outlet |
+| `renderer/src/context/AuthContext.jsx` | 119 | Auth state, login/setup/logout, token persistence |
+| `renderer/src/services/api.js` | 109 | Fetch wrapper with Bearer auth, file upload support |
+| `renderer/src/styles/global.css` | 500+ | Full dark theme CSS (variables, layout, cards, tables, modals, forms, buttons) |
+| `renderer/index.html` | — | HTML entry with viewport meta |
+| `renderer/package.json` | — | React, React Router, socket.io-client, @hello-pangea/dnd |
+| `renderer/vite.config.js` | — | Vite config with React plugin |
+
+---
+
+### Step 19: Create Quiz Editor ✅
+
+**What we did:**
+
+- Built a full quiz editor page with create/edit modes
+- Implemented question CRUD (add, edit, delete) with modal forms
+- Added drag-and-drop question reordering using `@hello-pangea/dnd`
+- Built CSV/Excel file import with file picker modal
+- Created quiz settings panel (time limit, shuffle, passing score)
+- Built Quizzes list page with table view, start session, edit, delete actions
+
+**Why we did it:**
+
+1. **Quiz Editor** — The teacher needs to create quizzes, add questions, and organize them. Without this UI, they'd need to use Postman/curl to call APIs.
+2. **Drag & Drop Reordering** — Teachers want to control question order. `@hello-pangea/dnd` (accessible fork of `react-beautiful-dnd`) makes this intuitive — just drag a question card up or down, and the new order is saved via `PUT /api/quiz/:id/questions/reorder`.
+3. **Question Form Modal** — Supports all 3 question types (multiple choice, true/false, short answer). For multiple choice, dynamic option inputs let you add/remove answer choices. Form validates before submission.
+4. **CSV Import Modal** — For teachers with existing question banks. Uses the `FormData` + `fetch` file upload API we built in `api.js` to call `POST /api/quiz/:quizId/questions/import`.
+5. **Quizzes List** — A table showing all quizzes with question count, creation date, and action buttons (Edit, Start Session, Delete).
+
+**Question types supported:**
+
+```
+┌─────────────────────────────────────────────────┐
+│ Multiple Choice:                                │
+│  What is DNA?                                   │
+│  ○ Protein  ○ Sugar  ● Nucleic Acid  ○ Lipid   │
+│  Correct: Nucleic Acid                          │
+├─────────────────────────────────────────────────┤
+│ True/False:                                     │
+│  The sun is a star                              │
+│  ○ True  ○ False                                │
+│  Correct: True                                  │
+├─────────────────────────────────────────────────┤
+│ Short Answer:                                   │
+│  What is the capital of France?                 │
+│  [_________________________]                    │
+│  Correct: Paris                                 │
+└─────────────────────────────────────────────────┘
+```
+
+**Editor page sections:**
+
+```
+1. Quiz Details Form (title, description)
+2. Settings Panel (time limit, shuffle, passing score, allow back-navigation)
+3. Question List with drag handles
+4. Add Question / Import buttons
+5. Question Form Modal (appears on add/edit)
+6. Import Modal (CSV/Excel file upload)
+```
+
+**Files created:**
+
+| File | Lines | Purpose |
+|------|-------|---------|
+| `renderer/src/pages/QuizEditor.jsx` | 437 | Full quiz editor — CRUD, settings, drag-drop reorder |
+| `renderer/src/pages/Quizzes.jsx` | 135 | Quiz list table with Edit, Start, Delete actions |
+| `renderer/src/components/QuestionForm.jsx` | ~200 | Modal form for adding/editing questions (all 3 types) |
+| `renderer/src/components/ImportModal.jsx` | ~150 | CSV/Excel file upload modal with preview |
+
+---
+
+### Step 20: Build Live Quiz Monitor ✅
+
+**What we did:**
+
+- Built a real-time live quiz monitoring page using Socket.io client
+- Shows live student progress, scores, and connection status
+- Implemented teacher controls: Start, Pause, Resume, End quiz
+- Added kick student functionality
+- Created time extension feature
+- Auto-refreshing stats every 2 seconds via WebSocket
+- Built Sessions list page showing active and past sessions
+
+**Why we did it:**
+
+1. **Live Monitor** — During a quiz, the teacher needs to see who's connected, how far each student has progressed, who's finished, and what the average score is — all in real time, not by refreshing a page.
+2. **Socket.io Client** — The monitor connects to the server via WebSocket (same `socket.io-client` library the student uses). It subscribes to `teacher:subscribe-stats` which sends a stats payload every 2 seconds with all student states.
+3. **Quiz Controls** — The teacher must be able to pause the quiz (if there's a disruption), resume it, extend the time (if students are struggling), kick a misbehaving student, or end the quiz early.
+4. **Sessions List** — Shows all quiz sessions (active and past) with their codes, student counts, and status badges. Active sessions have a "Monitor" button that goes directly to the live monitor.
+
+**Live monitor layout:**
+
+```
+┌─────────────────────────────────────────────────────┐
+│  📡 Live Quiz Monitor                               │
+│  Quiz: Biology Final  |  Code: ABC123  |  🟢 Active │
+├─────────────────────────────────────────────────────┤
+│                                                     │
+│  ┌──────┐  ┌──────┐  ┌──────┐  ┌──────┐           │
+│  │  30  │  │  28  │  │  2   │  │  45% │           │
+│  │Total │  │Active│  │Done  │  │Avg   │           │
+│  └──────┘  └──────┘  └──────┘  └──────┘           │
+│                                                     │
+│  [⏸ Pause] [⏹ End Quiz] [⏰ +5 min]               │
+│                                                     │
+│  ┌─────────────────────────────────────────────┐   │
+│  │ Student         Progress    Status    Score  │   │
+│  │ Alice           ████░░ 60%  🟢 Active   —   │   │
+│  │ Bob             ██████ 100% ✅ Finished 85%  │   │
+│  │ Carol           ██░░░░ 30%  🟢 Active   —   │   │
+│  │ Dave            ░░░░░░  0%  🔴 Offline  —   │   │
+│  └─────────────────────────────────────────────┘   │
+└─────────────────────────────────────────────────────┘
+```
+
+**Socket events used by the monitor:**
+
+```javascript
+// Teacher subscribes to live stats
+socket.emit('teacher:subscribe-stats', { sessionId });
+
+// Server sends stats every 2 seconds
+socket.on('stats:update', (data) => {
+  // data.totalStudents, data.activeStudents, data.finishedStudents
+  // data.averageProgress, data.averageScore, data.students[]
+});
+
+// Real-time notifications
+socket.on('student:joined', (data) => ...);    // "Alice joined"
+socket.on('student:finished', (data) => ...);  // "Bob finished! Score: 85%"
+socket.on('student:disconnected', (data) => ...); // "Carol disconnected"
+```
+
+**Why Socket.io instead of polling:**
+Polling (making HTTP requests every few seconds) would:
+- Use more bandwidth (full HTTP headers each time)
+- Be slower (minimum 1-2 second delay)
+- Not scale well with 30+ students
+
+Socket.io keeps a persistent connection and pushes updates instantly — the teacher sees a student's answer appear within milliseconds of submission.
+
+**Files created:**
+
+| File | Lines | Purpose |
+|------|-------|---------|
+| `renderer/src/pages/LiveMonitor.jsx` | 543 | Real-time monitor with Socket.io, quiz controls, student table |
+| `renderer/src/pages/Sessions.jsx` | 161 | Sessions list with active/past separation, status badges |
+
+**Server endpoint added:**
+
+| Method | Endpoint | Purpose |
+|--------|----------|---------|
+| GET | `/api/quiz/sessions` | List all quiz sessions for the Sessions page |
+
+---
+
+### Step 21: Implement Student Management ✅
+
+**What we did:**
+
+- Built a full student management page with CRUD operations
+- Added modal forms for Add/Edit student
+- Implemented bulk import (paste CSV-style text: name, email, password)
+- Added bulk delete and bulk password reset
+- Built a detailed student view with quiz history and stats
+- Created 8 new server API endpoints for student operations
+- Added search and sort functionality
+
+**Why we did it:**
+
+1. **Teacher creates student accounts** — In a school lab setting, the teacher pre-creates accounts for students rather than letting them self-register. This ensures consistent naming, controlled access, and the ability to reset passwords.
+2. **Bulk import** — If a teacher has 30+ students, creating them one-by-one is tedious. The bulk import lets the teacher paste a CSV-style list (`Alice, alice@school.com, pass123`) and create all accounts at once.
+3. **Bulk actions** — After exams, the teacher may want to reset all passwords to a default, or delete old student accounts. Bulk operations save time.
+4. **Quiz history per student** — The teacher can click a student to see all quizzes they've taken, their scores, and completion status. This helps identify struggling students.
+5. **Server-side search & sort** — With many students, the teacher needs to quickly find a specific student by name or email, and sort by score, activity, or creation date.
+
+**Student management features:**
+
+```
+┌─────────────────────────────────────────────────────────┐
+│  👥 Students (15 total)                                 │
+│                                                         │
+│  [🔍 Search...]  [➕ Add Student] [📥 Bulk Import]      │
+│                                                         │
+│  ☐ Name           Email              Quizzes  Avg Score │
+│  ☐ Alice Johnson   alice@school.com   3       85%       │
+│  ☐ Bob Smith       bob@school.com     2       72%       │
+│  ☐ Carol Davis     carol@school.com   3       91%       │
+│                                                         │
+│  Selected: 2  [🗑️ Delete] [🔑 Reset Passwords]          │
+└─────────────────────────────────────────────────────────┘
+```
+
+**Server API endpoints created:**
+
+| Method | Endpoint | Purpose |
+|--------|----------|---------|
+| GET | `/api/students` | List all students with quiz stats (searchable, sortable) |
+| POST | `/api/students` | Create a single student account |
+| POST | `/api/students/bulk` | Create multiple students at once |
+| GET | `/api/students/:id` | Get student detail with quiz history |
+| PUT | `/api/students/:id` | Update student name/email |
+| PUT | `/api/students/:id/password` | Reset a student's password |
+| DELETE | `/api/students/:id` | Delete a student and their data |
+| POST | `/api/students/bulk-delete` | Delete multiple students |
+| POST | `/api/students/bulk-reset-password` | Reset passwords for multiple students |
+
+**Why these specific endpoints:**
+
+- **GET with search/sort** — The student list uses SQL `LIKE` for search and parameterized `ORDER BY` for sorting. We also JOIN with `student_states` to compute per-student stats (quiz count, avg score, last activity) in a single query — efficient for large student counts.
+- **Bulk operations** — Instead of making N individual API calls (slow, unreliable), a single bulk endpoint handles all insertions/deletions in one transaction.
+- **Separate password endpoint** — Password changes are a distinct security operation. The PUT for profile info (name/email) doesn't touch the password, preventing accidental overwrites.
+
+**Files created:**
+
+| File | Lines | Purpose |
+|------|-------|---------|
+| `renderer/src/pages/Students.jsx` | 805 | Full student management UI (list, modals, bulk actions) |
+| `server/src/routes/students.js` | 398 | All 8 student API endpoints with auth middleware |
+
+---
+
+## 🚀 What's Coming Next
+
 ### Phase 6: Testing & Polish (Steps 22-25)
 
-#### Step 22: Build & Package
+#### Step 22: Results & Analytics Page ⏳
 
-- Create Windows installer
-- Create portable version
-- Optimize bundle size
+- Score distribution charts
+- Per-question analysis (which questions students got wrong)
+- Export results to CSV/Excel
+- Currently a placeholder page — needs full implementation
 
-#### Step 23: Integration Testing
+**Why this matters:** After a quiz, teachers need to analyze performance. Which questions were too hard? Which students are struggling? Export data for school records.
 
-- Test all features together
-- Multi-student scenarios
-- Edge cases
+#### Step 23: Critical Path Testing ⏳
 
-#### Step 24: Crash Recovery Testing
+- End-to-end test: teacher creates quiz → students join → take quiz → results
+- Multi-student concurrent scenarios (30+ students)
+- Crash recovery testing: kill server mid-quiz, verify all data recovered
+- Edge cases: student disconnects, reconnects, submits late
 
-- Simulate power outages
-- Verify data recovery
-- Stress testing
+#### Step 24: Build & Package Electron ⏳
 
-#### Step 25: Final Polish & Documentation
+- Build optimized production bundles with Vite
+- Package with `electron-builder` into Windows installer (.exe)
+- Create portable version (no install needed)
+- Bundle server + client dist inside the Electron app
 
-- User guide
-- Bug fixes
-- Performance optimization
+#### Step 25: Documentation ⏳
+
+- User guide for teachers
+- Student quick-start guide
+- API documentation
+- Deployment guide for lab setup
 
 **🎉 After Step 25:** Ready for lab deployment!
 
@@ -863,17 +1212,74 @@ kicked   → Removed by teacher
 
 ## 📅 Milestones
 
-| Milestone               | Steps       | Status     |
-| ----------------------- | ----------- | ---------- |
-| **Backend Complete**    | Steps 1-11  | ✅ DONE    |
-| **Student UI Complete** | Steps 12-16 | ✅ DONE    |
-| **Teacher Dashboard**   | Steps 17-18 | ⏳ Next    |
-| **Live Monitoring**     | Steps 19-20 | ⏳ Pending |
-| **Complete App**        | Steps 21-25 | ⏳ Pending |
+| Milestone               | Steps       | Status      |
+| ----------------------- | ----------- | ----------- |
+| **Backend Complete**    | Steps 1-11  | ✅ DONE     |
+| **Student UI Complete** | Steps 12-16 | ✅ DONE     |
+| **Teacher Dashboard**   | Steps 17-18 | ✅ DONE     |
+| **Teacher Full UI**     | Steps 19-21 | ✅ DONE     |
+| **Results & Analytics** | Step 22     | ⏳ Pending  |
+| **Production Ready**    | Steps 23-25 | ⏳ Pending  |
 
 ---
 
-## 🧪 How to Test the Student Client
+## 🧪 How to Test the Application
+
+### 1. Start all services
+
+```bash
+cd C:\Users\USER\Desktop\NextQuiz
+
+# Terminal 1: Start the server
+cd packages/server && node src/index.js
+
+# Terminal 2: Start the teacher UI (dev mode, without Electron)
+cd packages/teacher-app/renderer && npx vite --port 5174
+
+# Terminal 3: Start the student client
+cd packages/client && npx vite --port 5173
+```
+
+### 2. Access the apps
+
+| App | URL | Purpose |
+|-----|-----|---------|
+| **Server API** | `http://localhost:3000` | Backend (health: `/api/health`) |
+| **Teacher Dashboard** | `http://localhost:5174` | Teacher login, quiz management |
+| **Student Client** | `http://localhost:5173` | Student login, take quizzes |
+
+### 3. First-time teacher setup
+
+1. Open `http://localhost:5174`
+2. Click **"First-Time Setup"** tab
+3. Fill in:
+   - Name: `Your Name`
+   - Setup Key: `nextquiz-setup-2026` (default)
+   - Email: `your@email.com`
+   - Password: (min 6 characters)
+4. Click "Create Teacher Account"
+5. After setup, use **"Login"** tab for subsequent logins
+
+### 4. Create students
+
+**Option A: Via Teacher Dashboard**
+- Log into teacher dashboard → Navigate to **Students** → Click "Add Student"
+
+**Option B: Via API**
+```
+POST http://localhost:3000/api/auth/register
+Body: { "email": "student@test.com", "password": "123456", "name": "Test Student" }
+```
+
+### 5. Full quiz flow
+
+```
+1. Teacher: Create Quiz → Add Questions → Start Session
+2. Students: Login → Enter session code → Wait
+3. Teacher: Click "Start Quiz"
+4. Students: Answer questions → Finish
+5. Teacher: Monitor in real-time → End Quiz → View Results
+```
 
 ---
 
@@ -882,35 +1288,69 @@ kicked   → Removed by teacher
 ```
 NextQuiz/
 ├── 📄 package.json           # Root workspace config
-├── 📄 plan.md                # Full implementation plan
+├── 📄 plan.md                # Full implementation plan (25 steps)
 ├── 📄 details.md             # This file
 ├── 📄 README.md              # Project readme
-├── 📄 test_import.csv        # Sample import file
+├── 📄 test_import.csv        # Sample CSV import file
 │
 └── 📂 packages/
-    ├── 📂 server/            # Backend (100% Complete)
+    │
+    ├── 📂 server/            # Backend (100% Complete) ✅
     │   ├── 📄 package.json
     │   ├── 📂 data/          # Database files
     │   │   └── 📄 nextquiz.db
     │   └── 📂 src/
-    │       ├── 📄 index.js           # Server entry point
+    │       ├── 📄 index.js           # Server entry point (Fastify + Socket.io)
     │       ├── 📂 db/
     │       │   ├── 📄 index.js       # Database connection & helpers
     │       │   ├── 📄 migrations.js  # Table creation SQL
     │       │   └── 📄 recovery.js    # Crash recovery logic
     │       ├── 📂 routes/
-    │       │   ├── 📄 auth.js        # Login/register endpoints
-    │       │   ├── 📄 quiz.js        # Quiz CRUD endpoints
-    │       │   └── 📄 questions.js   # Question management
+    │       │   ├── 📄 auth.js        # Login/register/teacher-setup endpoints
+    │       │   ├── 📄 quiz.js        # Quiz CRUD + session endpoints
+    │       │   ├── 📄 questions.js   # Question CRUD + import
+    │       │   └── 📄 students.js    # Student management (Step 21) ← NEW
     │       ├── 📂 services/
-    │       │   ├── 📄 import.js      # CSV/Excel import
-    │       │   └── 📄 state-manager.js # Student state management
+    │       │   ├── 📄 import.js      # CSV/Excel import logic
+    │       │   └── 📄 state-manager.js # Student state + crash recovery
     │       └── 📂 sockets/
-    │           ├── 📄 index.js       # Socket.io setup
-    │           ├── 📄 studentHandlers.js  # Student events
-    │           └── 📄 teacherHandlers.js  # Teacher events
+    │           ├── 📄 index.js       # Socket.io setup + auth middleware
+    │           ├── 📄 studentHandlers.js  # Student events (join, submit, etc.)
+    │           └── 📄 teacherHandlers.js  # Teacher events (start, pause, kick, etc.)
     │
-    └── 📂 client/            # Frontend (100% Complete) ✅
+    ├── 📂 teacher-app/       # Teacher Desktop App (100% Complete) ✅ ← NEW!
+    │   ├── 📄 main.js             # Electron main process (382 lines)
+    │   ├── 📄 preload.js          # Secure IPC bridge (68 lines)
+    │   ├── 📄 package.json        # Electron + electron-builder config
+    │   ├── 📂 assets/             # App icons
+    │   └── 📂 renderer/           # React UI (Vite)
+    │       ├── 📄 index.html
+    │       ├── 📄 package.json
+    │       ├── 📄 vite.config.js
+    │       └── 📂 src/
+    │           ├── 📄 App.jsx           # React Router with protected routes
+    │           ├── 📄 main.jsx          # React entry point
+    │           ├── 📂 pages/
+    │           │   ├── 📄 Dashboard.jsx   # Server status, stats, quick actions (256 lines)
+    │           │   ├── 📄 Login.jsx       # Login + first-time setup (143 lines)
+    │           │   ├── 📄 Quizzes.jsx     # Quiz list with table (135 lines)
+    │           │   ├── 📄 QuizEditor.jsx  # Full quiz editor (437 lines)
+    │           │   ├── 📄 Sessions.jsx    # Active/past sessions (161 lines)
+    │           │   ├── 📄 LiveMonitor.jsx # Real-time monitoring (543 lines)
+    │           │   ├── 📄 Students.jsx    # Student CRUD + bulk (805 lines)
+    │           │   └── 📄 Results.jsx     # Placeholder (Step 22)
+    │           ├── 📂 components/
+    │           │   ├── 📄 Layout.jsx       # Sidebar nav + content (61 lines)
+    │           │   ├── 📄 QuestionForm.jsx # Question add/edit modal
+    │           │   └── 📄 ImportModal.jsx  # CSV/Excel import modal
+    │           ├── 📂 context/
+    │           │   └── 📄 AuthContext.jsx  # Auth state provider (119 lines)
+    │           ├── 📂 services/
+    │           │   └── 📄 api.js          # Fetch wrapper + Bearer auth (109 lines)
+    │           └── 📂 styles/
+    │               └── 📄 global.css      # Full dark theme CSS
+    │
+    └── 📂 client/            # Student PWA (100% Complete) ✅
         ├── 📄 package.json   # React, Zustand, Dexie, Socket.io-client
         ├── 📄 index.html     # HTML entry
         ├── 📄 vite.config.js # Vite + PWA configuration
@@ -918,7 +1358,6 @@ NextQuiz/
             ├── 📄 App.jsx          # Main app with React Router
             ├── 📄 main.jsx         # React entry point
             ├── 📄 index.css        # Global styles
-            │
             ├── 📂 pages/           # Route pages
             │   ├── 📄 Login.jsx    # Login/register page
             │   ├── 📄 Lobby.jsx    # Session code entry
@@ -928,7 +1367,6 @@ NextQuiz/
             │   ├── 📄 StoreTest.jsx # Dev: Zustand testing
             │   ├── 📄 SocketTest.jsx # Dev: Socket.io testing
             │   └── 📄 index.js     # Page exports
-            │
             ├── 📂 components/      # Reusable components
             │   ├── 📄 Question.jsx      # Question display
             │   ├── 📄 QuestionNav.jsx   # Navigation dots/grid
@@ -936,23 +1374,21 @@ NextQuiz/
             │   ├── 📄 ConnectionStatus.jsx # Online/offline banner
             │   ├── 📄 Button.jsx        # Styled button
             │   └── 📄 index.js          # Component exports
-            │
             ├── 📂 stores/          # Zustand state stores
             │   ├── 📄 authStore.js      # Authentication state
             │   ├── 📄 quizStore.js      # Quiz progress state
             │   ├── 📄 connectionStore.js # Network status
             │   └── 📄 index.js          # Store exports
-            │
             ├── 📂 services/        # External services
             │   ├── 📄 socket.js    # Socket.io client (584 lines)
             │   ├── 📄 api.js       # REST API helper
             │   └── 📄 index.js     # Service exports
-            │
             ├── 📂 db/              # IndexedDB with Dexie
-            │   ├── 📄 index.js     # Database setup + CRUD
-            │   ├── 📄 hooks.js     # React hooks for DB
-            │   └── 📄 sync.js      # Offline sync queue
-            │
+            │   └── 📄 index.js     # Database setup + CRUD
+            ├── 📂 hooks/           # Custom React hooks
+            │   ├── 📄 index.js
+            │   ├── 📄 useLocalStorage.js
+            │   └── 📄 useOnlineStatus.js
             └── 📂 styles/          # Component styles
                 ├── 📄 Login.css
                 ├── 📄 Lobby.css
@@ -969,83 +1405,40 @@ NextQuiz/
 
 ## 🎯 Summary
 
-### What's Done (Steps 1-16):
+### What's Done (Steps 1-21):
 
-✅ Complete backend server  
-✅ Crash-safe database  
-✅ User authentication  
-✅ Quiz management  
-✅ Question import  
-✅ Real-time WebSocket communication  
-✅ Student & teacher event handling  
-✅ **IndexedDB with Dexie.js (crash recovery)**  
-✅ **Zustand stores (auth, quiz, connection)**  
-✅ **Socket.io client with offline queue**  
-✅ **Complete student UI (Login, Lobby, Quiz, Results)**
+✅ Complete backend server (Fastify + sql.js + crash recovery)  
+✅ Crash-safe database with write-ahead logging  
+✅ User authentication (teacher setup + student register/login)  
+✅ Quiz management (CRUD + sessions)  
+✅ Question import (CSV/Excel)  
+✅ Real-time WebSocket communication (Socket.io)  
+✅ Student & teacher event handling (16 socket events)  
+✅ IndexedDB with Dexie.js (client-side crash recovery)  
+✅ Zustand stores (auth, quiz, connection states)  
+✅ Socket.io client with offline queue  
+✅ Complete student UI (Login, Lobby, Quiz, Results)  
+✅ **Electron desktop app (embedded server, system tray, IPC bridge)**  
+✅ **Teacher dashboard (server status, LAN IPs, quiz stats)**  
+✅ **Quiz editor (CRUD, drag-drop reorder, CSV/Excel import)**  
+✅ **Live quiz monitor (real-time WebSocket, quiz controls, student tracking)**  
+✅ **Student management (CRUD, bulk import, bulk delete, bulk password reset)**  
+✅ **Sessions list (active/past sessions, status badges)**
 
-### What's Next (Steps 17-25):
+### What's Remaining (Steps 22-25):
 
-⏳ Teacher desktop app (Electron)  
-⏳ Quiz editor & live monitor  
-⏳ Testing & deployment
+⏳ Results & Analytics page (Step 22 — currently placeholder)  
+⏳ Critical path testing (Step 23)  
+⏳ Build & package Electron installer (Step 24)  
+⏳ Documentation & user guides (Step 25)
 
 ### Milestones:
 
-🎨 **Step 16 COMPLETE** - Students can take quizzes!  
-🖥️ **After Step 21** - Complete teacher application  
-🚀 **After Step 25** - Production-ready system
+🎨 **Step 16 COMPLETE** — Students can take quizzes!  
+🖥️ **Step 21 COMPLETE** — Teacher has full control!  
+📊 **After Step 22** — Results analysis available  
+🚀 **After Step 25** — Production-ready for lab deployment
 
 ---
 
-## 🧪 How to Test the Student Client
-
-### 1. Start the server and client
-
-```bash
-cd C:\Users\USER\Desktop\NextQuiz
-npm run dev
-```
-
-This starts both:
-
-- Server on `http://localhost:3000`
-- Client on `http://localhost:5173`
-
-### 2. Open the student app
-
-- Go to `http://localhost:5173` in your browser
-- Register a new student account
-- Login with your credentials
-
-### 3. Test endpoints with Postman/Thunder Client
-
-**Register a student:**
-
-```
-POST http://localhost:3000/api/auth/register
-Body: { "email": "test@test.com", "password": "123456", "name": "Test Student" }
-```
-
-**Login:**
-
-```
-POST http://localhost:3000/api/auth/login
-Body: { "email": "test@test.com", "password": "123456" }
-```
-
-**Teacher login:**
-
-```
-POST http://localhost:3000/api/auth/teacher/login
-Body: { "email": "teacher@nextquiz.local", "password": "teacher123" }
-```
-
-### 4. Check health endpoint
-
-```
-GET http://localhost:3000/api/health
-```
-
----
-
-_This document will be updated as we complete more steps._
+_This document was last updated on February 24, 2026._

@@ -1,0 +1,118 @@
+import { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import api, { setAuthToken, getAuthToken } from '../services/api';
+
+const AuthContext = createContext(null);
+
+export function AuthProvider({ children }) {
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  // Check existing session on mount
+  useEffect(() => {
+    checkAuth();
+  }, []);
+
+  async function checkAuth() {
+    const token = getAuthToken();
+    if (!token) {
+      setLoading(false);
+      return;
+    }
+
+    try {
+      const data = await api.get('/api/auth/me');
+      if (data.user && data.user.role === 'teacher') {
+        setUser(data.user);
+      } else {
+        // Not a teacher - clear token
+        setAuthToken(null);
+      }
+    } catch (err) {
+      console.warn('Auth check failed:', err.message);
+      setAuthToken(null);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const login = useCallback(async (email, password) => {
+    setError(null);
+    try {
+      const data = await api.post('/api/auth/login', { email, password });
+      
+      if (!data.success) {
+        throw new Error(data.error || 'Login failed');
+      }
+
+      if (data.user.role !== 'teacher') {
+        throw new Error('This app is for teachers only. Students should use the browser app.');
+      }
+
+      setAuthToken(data.token);
+      setUser(data.user);
+      return data.user;
+    } catch (err) {
+      setError(err.message);
+      throw err;
+    }
+  }, []);
+
+  const setup = useCallback(async (email, password, name, setupKey) => {
+    setError(null);
+    try {
+      const data = await api.post('/api/auth/teacher/setup', {
+        email,
+        password,
+        name,
+        setupKey,
+      });
+
+      if (!data.success) {
+        throw new Error(data.error || 'Setup failed');
+      }
+
+      // After setup, log in
+      return await login(email, password);
+    } catch (err) {
+      setError(err.message);
+      throw err;
+    }
+  }, [login]);
+
+  const logout = useCallback(async () => {
+    try {
+      await api.post('/api/auth/logout');
+    } catch {
+      // Ignore logout errors
+    }
+    setAuthToken(null);
+    setUser(null);
+  }, []);
+
+  const value = {
+    user,
+    loading,
+    error,
+    login,
+    setup,
+    logout,
+    isAuthenticated: !!user,
+  };
+
+  return (
+    <AuthContext.Provider value={value}>
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth() {
+  const context = useContext(AuthContext);
+  if (!context) {
+    throw new Error('useAuth must be used within AuthProvider');
+  }
+  return context;
+}
+
+export default AuthContext;
