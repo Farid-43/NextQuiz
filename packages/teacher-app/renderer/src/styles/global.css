@@ -587,6 +587,14 @@ tr:hover td {
   overflow: hidden;
 }
 
+.modal-content form {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  flex: 1;
+  min-height: 0;
+}
+
 .modal-lg {
   max-width: 650px;
 }

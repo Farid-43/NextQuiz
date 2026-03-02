@@ -4,6 +4,7 @@
 const { v4: uuidv4 } = require("uuid");
 const { run, get, all, saveDatabase } = require("../db");
 const { authenticateTeacher, authenticate, sessions } = require("./auth");
+const { getIO } = require("../index");
 
 /**
  * Generate a 6-character alphanumeric session code
@@ -547,6 +548,36 @@ async function quizRoutes(fastify, options) {
 
     console.log(`📢 Session ${sessionId} action: ${action} -> ${newStatus}`);
 
+    // Emit socket events to notify students in real-time
+    const io = getIO();
+    if (io) {
+      const now = Date.now();
+      const settings = JSON.parse(session.settings || '{}');
+      switch (action) {
+        case 'start':
+          io.to(`session:${sessionId}`).emit('quiz:started', {
+            startTime: now,
+            timeLimit: settings.timeLimit || null,
+          });
+          break;
+        case 'pause':
+          io.to(`session:${sessionId}`).emit('quiz:paused', { timestamp: now });
+          break;
+        case 'resume':
+          io.to(`session:${sessionId}`).emit('quiz:resumed', {
+            timestamp: now,
+            remainingTime: settings.timeLimit ? settings.timeLimit * 60 * 1000 : null,
+          });
+          break;
+        case 'end':
+          io.to(`session:${sessionId}`).emit('quiz:ended', {
+            timestamp: now,
+            message: 'Quiz ended by teacher',
+          });
+          break;
+      }
+    }
+
     // Get updated session
     const updatedSession = get(
       "SELECT id, status, started_at, ended_at FROM quiz_sessions WHERE id = ?",
@@ -620,6 +651,161 @@ async function quizRoutes(fastify, options) {
         email: studentState.email,
         reason: reason || "Removed by teacher",
       },
+    };
+  });
+
+  // ============================================
+  // GET /api/quiz/session/:sessionId/results - Detailed results for analytics
+  // ============================================
+  fastify.get("/session/:sessionId/results", { preHandler: authenticateTeacher }, async (request, reply) => {
+    const { sessionId } = request.params;
+    const teacherId = request.user.id;
+
+    // Get session with quiz info
+    const session = get(
+      `SELECT qs.id, qs.quiz_id, qs.session_code, qs.status, qs.settings,
+              qs.started_at, qs.ended_at, qs.created_at,
+              q.title as quiz_title
+       FROM quiz_sessions qs
+       JOIN quizzes q ON q.id = qs.quiz_id
+       WHERE qs.id = ? AND q.teacher_id = ?`,
+      [sessionId, teacherId]
+    );
+
+    if (!session) {
+      return reply.code(404).send({ success: false, error: "Session not found" });
+    }
+
+    // Get questions for this quiz
+    const questions = all(
+      `SELECT id, question_text, correct_answer, points, order_index, options
+       FROM questions WHERE quiz_id = ? ORDER BY order_index ASC`,
+      [session.quiz_id]
+    );
+
+    const totalPoints = questions.reduce((sum, q) => sum + q.points, 0);
+
+    // Get all student states
+    const studentStates = all(
+      `SELECT ss.student_id, ss.status, ss.answers, ss.score, ss.question_order,
+              ss.started_at, ss.finished_at,
+              u.name as student_name, u.email as student_email
+       FROM student_states ss
+       JOIN users u ON u.id = ss.student_id
+       WHERE ss.session_id = ?`,
+      [sessionId]
+    );
+
+    // Build per-student results with answer breakdown
+    const students = studentStates.map((s) => {
+      const answers = JSON.parse(s.answers || "{}");
+      const questionOrder = JSON.parse(s.question_order || "[]");
+      const totalQ = questionOrder.length || questions.length;
+
+      let correct = 0;
+      let earned = 0;
+      const answerDetails = questions.map((q) => {
+        const studentAnswer = answers[q.id];
+        const isCorrect = studentAnswer &&
+          studentAnswer.answer.toString().toLowerCase().trim() ===
+          q.correct_answer.toString().toLowerCase().trim();
+        if (isCorrect) {
+          correct++;
+          earned += q.points;
+        }
+        return {
+          question_id: q.id,
+          student_answer: studentAnswer?.answer ?? null,
+          correct_answer: q.correct_answer,
+          correct: !!isCorrect,
+        };
+      });
+
+      const percentage = totalPoints > 0 ? Math.round((earned / totalPoints) * 100) : 0;
+      const timeTaken = s.finished_at && s.started_at
+        ? Math.round((s.finished_at - s.started_at) / 1000)
+        : null;
+
+      return {
+        id: s.student_id,
+        name: s.student_name,
+        email: s.student_email,
+        status: s.status,
+        score: s.score ?? percentage,
+        percentage,
+        correct,
+        total: totalQ,
+        maxScore: totalPoints,
+        earnedPoints: earned,
+        timeTaken,
+        passed: percentage >= (JSON.parse(session.settings || "{}").passingScore || 50),
+        started_at: s.started_at,
+        finished_at: s.finished_at,
+        answers: answerDetails,
+      };
+    });
+
+    // Question analysis
+    const questionAnalysis = questions.map((q) => {
+      let correctCount = 0;
+      let totalAnswered = 0;
+      for (const s of studentStates) {
+        const answers = JSON.parse(s.answers || "{}");
+        const sa = answers[q.id];
+        if (sa) {
+          totalAnswered++;
+          if (sa.answer.toString().toLowerCase().trim() === q.correct_answer.toLowerCase().trim()) {
+            correctCount++;
+          }
+        }
+      }
+      return {
+        id: q.id,
+        question_text: q.question_text,
+        correct_answer: q.correct_answer,
+        points: q.points,
+        total_answered: totalAnswered,
+        correct_count: correctCount,
+        correct_percentage: totalAnswered > 0 ? Math.round((correctCount / totalAnswered) * 100) : 0,
+      };
+    });
+
+    // Summary stats
+    const finishedStudents = students.filter((s) => s.status === "finished");
+    const scoredStudents = students.filter((s) => s.percentage !== null);
+    const avgScore = scoredStudents.length > 0
+      ? scoredStudents.reduce((sum, s) => sum + s.percentage, 0) / scoredStudents.length
+      : 0;
+    const passRate = scoredStudents.length > 0
+      ? (scoredStudents.filter((s) => s.passed).length / scoredStudents.length) * 100
+      : 0;
+    const timesArr = students.filter((s) => s.timeTaken !== null).map((s) => s.timeTaken);
+    const avgTime = timesArr.length > 0
+      ? Math.round(timesArr.reduce((a, b) => a + b, 0) / timesArr.length)
+      : 0;
+
+    return {
+      success: true,
+      session: {
+        id: session.id,
+        quiz_id: session.quiz_id,
+        quiz_title: session.quiz_title,
+        session_code: session.session_code,
+        status: session.status,
+        settings: JSON.parse(session.settings || "{}"),
+        started_at: session.started_at,
+        ended_at: session.ended_at,
+      },
+      summary: {
+        totalStudents: students.length,
+        finishedStudents: finishedStudents.length,
+        avgScore,
+        passRate,
+        avgTime,
+        totalQuestions: questions.length,
+      },
+      students,
+      questionAnalysis,
     };
   });
 

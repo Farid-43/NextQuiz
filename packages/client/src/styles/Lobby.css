@@ -184,7 +184,7 @@
 }
 
 /* Connection status inline */
-.connection-status {
+.lobby-connection-status {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -195,12 +195,12 @@
   margin-bottom: 1rem;
 }
 
-.connection-status.connected {
+.lobby-connection-status.connected {
   background: #dcfce7;
   color: #166534;
 }
 
-.connection-status.disconnected {
+.lobby-connection-status.disconnected {
   background: #fef2f2;
   color: #991b1b;
 }

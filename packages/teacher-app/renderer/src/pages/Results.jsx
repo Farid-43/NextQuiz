@@ -1,22 +1,413 @@
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import {
+    Bar,
+    BarChart,
+    CartesianGrid,
+    Cell,
+    ResponsiveContainer,
+    Tooltip,
+    XAxis, YAxis
+} from 'recharts';
+import api from '../services/api';
+
+const CHART_COLORS = ['#ff4444', '#ff8c00', '#ffab00', '#4cc9f0', '#00c853'];
 
 export default function Results() {
-  return (
-    <div>
-      <h1 className="page-title">Results & Analytics</h1>
-      
-      <div className="card">
-        <div className="empty-state">
-          <div className="icon">📊</div>
-          <p>Results and analytics will be available in Step 22.</p>
-          <p className="text-muted" style={{ fontSize: '0.85em', marginTop: '8px' }}>
-            This will include score distribution charts, question analysis, and CSV/Excel export.
-          </p>
-          <Link to="/" className="btn btn-primary mt-4">
-            Go to Dashboard
-          </Link>
+  const [sessions, setSessions] = useState([]);
+  const [selectedSession, setSelectedSession] = useState(null);
+  const [results, setResults] = useState(null);
+  const [expandedStudent, setExpandedStudent] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [sortField, setSortField] = useState('percentage');
+  const [sortDir, setSortDir] = useState('desc');
+
+  // Load sessions list
+  const loadSessions = useCallback(async () => {
+    try {
+      setLoading(true);
+      const data = await api.get('/api/quiz/sessions');
+      // Only show ended sessions (past sessions with results)
+      const ended = (data.sessions || []).filter(s => s.status === 'ended');
+      setSessions(ended);
+      if (ended.length > 0 && !selectedSession) {
+        setSelectedSession(ended[0].id);
+      }
+      if (ended.length === 0) setLoading(false);
+    } catch (err) {
+      setError(err.message);
+      setLoading(false);
+    }
+  }, []);
+
+  // Load results for selected session
+  const loadResults = useCallback(async (sessionId) => {
+    try {
+      setLoading(true);
+      setError(null);
+      const data = await api.get(`/api/quiz/session/${sessionId}/results`);
+      setResults(data);
+    } catch (err) {
+      setError(err.message);
+      setResults(null);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadSessions();
+  }, [loadSessions]);
+
+  useEffect(() => {
+    if (selectedSession) {
+      loadResults(selectedSession);
+    }
+  }, [selectedSession, loadResults]);
+
+  // Score distribution buckets
+  const scoreDistribution = results ? [
+    { range: '0-20%', count: results.students.filter(s => s.percentage <= 20).length },
+    { range: '21-40%', count: results.students.filter(s => s.percentage > 20 && s.percentage <= 40).length },
+    { range: '41-60%', count: results.students.filter(s => s.percentage > 40 && s.percentage <= 60).length },
+    { range: '61-80%', count: results.students.filter(s => s.percentage > 60 && s.percentage <= 80).length },
+    { range: '81-100%', count: results.students.filter(s => s.percentage > 80).length },
+  ] : [];
+
+  // Sort students
+  const sortedStudents = results ? [...results.students].sort((a, b) => {
+    let aVal = a[sortField];
+    let bVal = b[sortField];
+    if (sortField === 'name') {
+      aVal = (aVal || '').toLowerCase();
+      bVal = (bVal || '').toLowerCase();
+      return sortDir === 'asc' ? aVal.localeCompare(bVal) : bVal.localeCompare(aVal);
+    }
+    aVal = aVal ?? -1;
+    bVal = bVal ?? -1;
+    return sortDir === 'asc' ? aVal - bVal : bVal - aVal;
+  }) : [];
+
+  function handleSort(field) {
+    if (sortField === field) {
+      setSortDir(d => d === 'asc' ? 'desc' : 'asc');
+    } else {
+      setSortField(field);
+      setSortDir('desc');
+    }
+  }
+
+  function sortIcon(field) {
+    if (sortField !== field) return '';
+    return sortDir === 'asc' ? ' ▲' : ' ▼';
+  }
+
+  // Export CSV
+  function exportCSV() {
+    if (!results) return;
+    const header = ['Rank', 'Name', 'Email', 'Score', 'Percentage', 'Status', 'Time (s)', 'Passed'];
+    const rows = sortedStudents.map((s, i) => [
+      i + 1,
+      s.name,
+      s.email,
+      `${s.earnedPoints}/${s.maxScore}`,
+      `${s.percentage}%`,
+      s.status,
+      s.timeTaken ?? '',
+      s.passed ? 'Yes' : 'No',
+    ]);
+    const csv = [header, ...rows].map(r => r.map(c => `"${c}"`).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `results-${results.session.quiz_title.replace(/[^a-z0-9]/gi, '_')}-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  function formatTime(seconds) {
+    if (seconds == null) return '—';
+    const m = Math.floor(seconds / 60);
+    const s = seconds % 60;
+    return m > 0 ? `${m}m ${s}s` : `${s}s`;
+  }
+
+  // Empty state
+  if (!loading && sessions.length === 0) {
+    return (
+      <div>
+        <h1 className="page-title">Results & Analytics</h1>
+        <div className="card">
+          <div className="empty-state">
+            <div className="icon">📊</div>
+            <p>No completed sessions yet.</p>
+            <p className="text-muted" style={{ fontSize: '0.85em', marginTop: '8px' }}>
+              Results will appear here after you end a quiz session.
+            </p>
+            <Link to="/sessions" className="btn btn-primary mt-4">
+              Go to Sessions
+            </Link>
+          </div>
         </div>
       </div>
+    );
+  }
+
+  return (
+    <div>
+      <div className="flex justify-between items-center mb-6">
+        <h1 className="page-title" style={{ marginBottom: 0 }}>Results & Analytics</h1>
+        <div className="flex gap-2 items-center">
+          <select
+            className="form-input"
+            style={{ width: 'auto', minWidth: 240 }}
+            value={selectedSession || ''}
+            onChange={e => setSelectedSession(e.target.value)}
+          >
+            {sessions.map(s => (
+              <option key={s.id} value={s.id}>
+                {s.quiz_title} — {new Date(s.ended_at || s.created_at).toLocaleDateString()} ({s.student_count} students)
+              </option>
+            ))}
+          </select>
+          <button className="btn btn-success btn-sm" onClick={exportCSV} disabled={!results}>
+            📥 Export CSV
+          </button>
+        </div>
+      </div>
+
+      {error && <div className="alert alert-danger mb-4">⚠️ {error}</div>}
+
+      {loading && (
+        <div style={{ display: 'flex', justifyContent: 'center', padding: 60 }}>
+          <div className="spinner" />
+        </div>
+      )}
+
+      {!loading && results && (
+        <>
+          {/* Summary Cards */}
+          <div className="grid" style={{ gridTemplateColumns: 'repeat(4, 1fr)', marginBottom: 24 }}>
+            <div className="card" style={{ textAlign: 'center' }}>
+              <div className="stat-value" style={{ color: '#4cc9f0' }}>
+                {results.summary.totalStudents}
+              </div>
+              <div className="stat-label">Total Students</div>
+            </div>
+            <div className="card" style={{ textAlign: 'center' }}>
+              <div className="stat-value" style={{ color: 'var(--success)' }}>
+                {results.summary.avgScore.toFixed(1)}%
+              </div>
+              <div className="stat-label">Average Score</div>
+            </div>
+            <div className="card" style={{ textAlign: 'center' }}>
+              <div className="stat-value" style={{ color: 'var(--primary-light)' }}>
+                {results.summary.passRate.toFixed(1)}%
+              </div>
+              <div className="stat-label">Pass Rate</div>
+            </div>
+            <div className="card" style={{ textAlign: 'center' }}>
+              <div className="stat-value" style={{ color: 'var(--warning)' }}>
+                {formatTime(results.summary.avgTime)}
+              </div>
+              <div className="stat-label">Avg Time</div>
+            </div>
+          </div>
+
+          {/* Score Distribution Chart */}
+          <div className="card mb-6">
+            <div className="card-header">
+              <div className="card-title">Score Distribution</div>
+              <span className="text-muted" style={{ fontSize: '0.85em' }}>
+                {results.summary.totalQuestions} questions · {results.students.length} students
+              </span>
+            </div>
+            <div style={{ width: '100%', height: 220 }}>
+              <ResponsiveContainer>
+                <BarChart data={scoreDistribution} margin={{ top: 5, right: 20, left: 0, bottom: 5 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
+                  <XAxis dataKey="range" tick={{ fill: '#888', fontSize: 12 }} />
+                  <YAxis allowDecimals={false} tick={{ fill: '#888', fontSize: 12 }} />
+                  <Tooltip
+                    contentStyle={{ background: '#16213e', border: '1px solid #2a2a4a', borderRadius: 8, color: '#eee' }}
+                    cursor={{ fill: 'rgba(255,255,255,0.04)' }}
+                  />
+                  <Bar dataKey="count" radius={[6, 6, 0, 0]}>
+                    {scoreDistribution.map((_, idx) => (
+                      <Cell key={idx} fill={CHART_COLORS[idx]} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          {/* Question Analysis */}
+          {results.questionAnalysis && results.questionAnalysis.length > 0 && (
+            <div className="card mb-6">
+              <div className="card-header">
+                <div className="card-title">Question Analysis</div>
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                {results.questionAnalysis.map((q, idx) => {
+                  const pct = q.correct_percentage;
+                  const bg = pct >= 70 ? 'rgba(0,200,83,0.15)' : pct >= 40 ? 'rgba(255,171,0,0.15)' : 'rgba(255,68,68,0.15)';
+                  const color = pct >= 70 ? '#66ff99' : pct >= 40 ? '#ffd54f' : '#ff6b6b';
+                  return (
+                    <div key={q.id} style={{
+                      background: bg,
+                      border: `1px solid ${color}33`,
+                      borderRadius: 8,
+                      padding: '8px 14px',
+                      textAlign: 'center',
+                      minWidth: 70,
+                    }}>
+                      <div style={{ fontSize: '0.78em', color: '#888' }}>Q{idx + 1}</div>
+                      <div style={{ fontWeight: 700, color }}>{pct}%</div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Results Table */}
+          <div className="card">
+            <div className="card-header">
+              <div className="card-title">Student Results</div>
+              <span className="text-muted" style={{ fontSize: '0.85em' }}>
+                Click a column header to sort
+              </span>
+            </div>
+            <div className="table-container">
+              <table>
+                <thead>
+                  <tr>
+                    <th style={{ width: 50 }}>#</th>
+                    <th onClick={() => handleSort('name')} style={{ cursor: 'pointer' }}>
+                      Student{sortIcon('name')}
+                    </th>
+                    <th onClick={() => handleSort('earnedPoints')} style={{ cursor: 'pointer' }}>
+                      Score{sortIcon('earnedPoints')}
+                    </th>
+                    <th onClick={() => handleSort('percentage')} style={{ cursor: 'pointer' }}>
+                      Percentage{sortIcon('percentage')}
+                    </th>
+                    <th>Status</th>
+                    <th onClick={() => handleSort('timeTaken')} style={{ cursor: 'pointer' }}>
+                      Time{sortIcon('timeTaken')}
+                    </th>
+                    <th style={{ width: 80 }}>Details</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sortedStudents.map((student, idx) => (
+                    <StudentRow
+                      key={student.id}
+                      student={student}
+                      rank={idx + 1}
+                      expanded={expandedStudent === student.id}
+                      onToggle={() => setExpandedStudent(expandedStudent === student.id ? null : student.id)}
+                      formatTime={formatTime}
+                    />
+                  ))}
+                  {sortedStudents.length === 0 && (
+                    <tr>
+                      <td colSpan={7} className="text-center text-muted" style={{ padding: 40 }}>
+                        No students participated in this session.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
     </div>
+  );
+}
+
+function StudentRow({ student, rank, expanded, onToggle, formatTime }) {
+  const pctColor = student.percentage >= 80 ? 'var(--success)' : student.percentage >= 50 ? 'var(--warning)' : 'var(--danger)';
+
+  return (
+    <>
+      <tr>
+        <td style={{ fontWeight: 600, color: rank <= 3 ? '#ffd54f' : 'inherit' }}>
+          {rank <= 3 ? ['🥇', '🥈', '🥉'][rank - 1] : rank}
+        </td>
+        <td>
+          <div style={{ fontWeight: 500 }}>{student.name}</div>
+          <div style={{ fontSize: '0.8em', color: '#666' }}>{student.email}</div>
+        </td>
+        <td>{student.earnedPoints}/{student.maxScore}</td>
+        <td>
+          <div className="flex items-center gap-2">
+            <div style={{
+              width: 80,
+              height: 6,
+              background: 'rgba(255,255,255,0.08)',
+              borderRadius: 3,
+              overflow: 'hidden',
+            }}>
+              <div style={{
+                width: `${student.percentage}%`,
+                height: '100%',
+                background: pctColor,
+                borderRadius: 3,
+                transition: 'width 0.3s',
+              }} />
+            </div>
+            <span style={{ color: pctColor, fontWeight: 600, fontSize: '0.9em' }}>
+              {student.percentage}%
+            </span>
+          </div>
+        </td>
+        <td>
+          <span style={{
+            padding: '3px 10px',
+            borderRadius: 20,
+            fontSize: '0.8em',
+            fontWeight: 500,
+            background: student.passed ? 'rgba(0,200,83,0.15)' : 'rgba(255,68,68,0.15)',
+            color: student.passed ? '#66ff99' : '#ff6b6b',
+          }}>
+            {student.passed ? 'Passed' : 'Failed'}
+          </span>
+        </td>
+        <td>{formatTime(student.timeTaken)}</td>
+        <td>
+          <button className="btn btn-ghost btn-sm" onClick={onToggle}>
+            {expanded ? 'Hide' : 'Show'}
+          </button>
+        </td>
+      </tr>
+      {expanded && (
+        <tr>
+          <td colSpan={7} style={{ padding: '12px 16px', background: 'rgba(255,255,255,0.02)' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {student.answers.map((a, i) => (
+                <div key={i} style={{
+                  padding: '6px 12px',
+                  borderRadius: 6,
+                  fontSize: '0.85em',
+                  fontWeight: 500,
+                  background: a.correct ? 'rgba(0,200,83,0.15)' : 'rgba(255,68,68,0.15)',
+                  color: a.correct ? '#66ff99' : '#ff6b6b',
+                  border: `1px solid ${a.correct ? 'rgba(0,200,83,0.3)' : 'rgba(255,68,68,0.3)'}`,
+                }}>
+                  Q{i + 1}: {a.correct ? '✓' : '✗'}
+                </div>
+              ))}
+            </div>
+          </td>
+        </tr>
+      )}
+    </>
   );
 }

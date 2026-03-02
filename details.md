@@ -872,11 +872,11 @@ The `package.json` includes `electron-builder` config for packaging:
 
 **Files created:**
 
-| File | Lines | Purpose |
-|------|-------|---------|
-| `packages/teacher-app/main.js` | 382 | Electron main process — window, tray, server management, IPC handlers |
-| `packages/teacher-app/preload.js` | 68 | Secure IPC bridge between main and renderer |
-| `packages/teacher-app/package.json` | 66 | App config with electron-builder scripts |
+| File                                | Lines | Purpose                                                               |
+| ----------------------------------- | ----- | --------------------------------------------------------------------- |
+| `packages/teacher-app/main.js`      | 382   | Electron main process — window, tray, server management, IPC handlers |
+| `packages/teacher-app/preload.js`   | 68    | Secure IPC bridge between main and renderer                           |
+| `packages/teacher-app/package.json` | 66    | App config with electron-builder scripts                              |
 
 ---
 
@@ -943,19 +943,19 @@ The dashboard checks `window.electronAPI` — if it exists (running in Electron)
 
 **Files created:**
 
-| File | Lines | Purpose |
-|------|-------|---------|
-| `renderer/src/App.jsx` | 88 | React Router with protected/auth routes |
-| `renderer/src/main.jsx` | 12 | React entry point |
-| `renderer/src/pages/Login.jsx` | 143 | Login + First-Time Setup with toggle |
-| `renderer/src/pages/Dashboard.jsx` | 256 | Server status, LAN IPs, quiz stats, quick actions |
-| `renderer/src/components/Layout.jsx` | 61 | Sidebar nav + main content outlet |
-| `renderer/src/context/AuthContext.jsx` | 119 | Auth state, login/setup/logout, token persistence |
-| `renderer/src/services/api.js` | 109 | Fetch wrapper with Bearer auth, file upload support |
-| `renderer/src/styles/global.css` | 500+ | Full dark theme CSS (variables, layout, cards, tables, modals, forms, buttons) |
-| `renderer/index.html` | — | HTML entry with viewport meta |
-| `renderer/package.json` | — | React, React Router, socket.io-client, @hello-pangea/dnd |
-| `renderer/vite.config.js` | — | Vite config with React plugin |
+| File                                   | Lines | Purpose                                                                        |
+| -------------------------------------- | ----- | ------------------------------------------------------------------------------ |
+| `renderer/src/App.jsx`                 | 88    | React Router with protected/auth routes                                        |
+| `renderer/src/main.jsx`                | 12    | React entry point                                                              |
+| `renderer/src/pages/Login.jsx`         | 143   | Login + First-Time Setup with toggle                                           |
+| `renderer/src/pages/Dashboard.jsx`     | 256   | Server status, LAN IPs, quiz stats, quick actions                              |
+| `renderer/src/components/Layout.jsx`   | 61    | Sidebar nav + main content outlet                                              |
+| `renderer/src/context/AuthContext.jsx` | 119   | Auth state, login/setup/logout, token persistence                              |
+| `renderer/src/services/api.js`         | 109   | Fetch wrapper with Bearer auth, file upload support                            |
+| `renderer/src/styles/global.css`       | 500+  | Full dark theme CSS (variables, layout, cards, tables, modals, forms, buttons) |
+| `renderer/index.html`                  | —     | HTML entry with viewport meta                                                  |
+| `renderer/package.json`                | —     | React, React Router, socket.io-client, @hello-pangea/dnd                       |
+| `renderer/vite.config.js`              | —     | Vite config with React plugin                                                  |
 
 ---
 
@@ -1012,12 +1012,12 @@ The dashboard checks `window.electronAPI` — if it exists (running in Electron)
 
 **Files created:**
 
-| File | Lines | Purpose |
-|------|-------|---------|
-| `renderer/src/pages/QuizEditor.jsx` | 437 | Full quiz editor — CRUD, settings, drag-drop reorder |
-| `renderer/src/pages/Quizzes.jsx` | 135 | Quiz list table with Edit, Start, Delete actions |
-| `renderer/src/components/QuestionForm.jsx` | ~200 | Modal form for adding/editing questions (all 3 types) |
-| `renderer/src/components/ImportModal.jsx` | ~150 | CSV/Excel file upload modal with preview |
+| File                                       | Lines | Purpose                                               |
+| ------------------------------------------ | ----- | ----------------------------------------------------- |
+| `renderer/src/pages/QuizEditor.jsx`        | 437   | Full quiz editor — CRUD, settings, drag-drop reorder  |
+| `renderer/src/pages/Quizzes.jsx`           | 135   | Quiz list table with Edit, Start, Delete actions      |
+| `renderer/src/components/QuestionForm.jsx` | ~200  | Modal form for adding/editing questions (all 3 types) |
+| `renderer/src/components/ImportModal.jsx`  | ~150  | CSV/Excel file upload modal with preview              |
 
 ---
 
@@ -1085,6 +1085,7 @@ socket.on('student:disconnected', (data) => ...); // "Carol disconnected"
 
 **Why Socket.io instead of polling:**
 Polling (making HTTP requests every few seconds) would:
+
 - Use more bandwidth (full HTTP headers each time)
 - Be slower (minimum 1-2 second delay)
 - Not scale well with 30+ students
@@ -1093,16 +1094,16 @@ Socket.io keeps a persistent connection and pushes updates instantly — the tea
 
 **Files created:**
 
-| File | Lines | Purpose |
-|------|-------|---------|
-| `renderer/src/pages/LiveMonitor.jsx` | 543 | Real-time monitor with Socket.io, quiz controls, student table |
-| `renderer/src/pages/Sessions.jsx` | 161 | Sessions list with active/past separation, status badges |
+| File                                 | Lines | Purpose                                                        |
+| ------------------------------------ | ----- | -------------------------------------------------------------- |
+| `renderer/src/pages/LiveMonitor.jsx` | 543   | Real-time monitor with Socket.io, quiz controls, student table |
+| `renderer/src/pages/Sessions.jsx`    | 161   | Sessions list with active/past separation, status badges       |
 
 **Server endpoint added:**
 
-| Method | Endpoint | Purpose |
-|--------|----------|---------|
-| GET | `/api/quiz/sessions` | List all quiz sessions for the Sessions page |
+| Method | Endpoint             | Purpose                                      |
+| ------ | -------------------- | -------------------------------------------- |
+| GET    | `/api/quiz/sessions` | List all quiz sessions for the Sessions page |
 
 ---
 
@@ -1145,17 +1146,17 @@ Socket.io keeps a persistent connection and pushes updates instantly — the tea
 
 **Server API endpoints created:**
 
-| Method | Endpoint | Purpose |
-|--------|----------|---------|
-| GET | `/api/students` | List all students with quiz stats (searchable, sortable) |
-| POST | `/api/students` | Create a single student account |
-| POST | `/api/students/bulk` | Create multiple students at once |
-| GET | `/api/students/:id` | Get student detail with quiz history |
-| PUT | `/api/students/:id` | Update student name/email |
-| PUT | `/api/students/:id/password` | Reset a student's password |
-| DELETE | `/api/students/:id` | Delete a student and their data |
-| POST | `/api/students/bulk-delete` | Delete multiple students |
-| POST | `/api/students/bulk-reset-password` | Reset passwords for multiple students |
+| Method | Endpoint                            | Purpose                                                  |
+| ------ | ----------------------------------- | -------------------------------------------------------- |
+| GET    | `/api/students`                     | List all students with quiz stats (searchable, sortable) |
+| POST   | `/api/students`                     | Create a single student account                          |
+| POST   | `/api/students/bulk`                | Create multiple students at once                         |
+| GET    | `/api/students/:id`                 | Get student detail with quiz history                     |
+| PUT    | `/api/students/:id`                 | Update student name/email                                |
+| PUT    | `/api/students/:id/password`        | Reset a student's password                               |
+| DELETE | `/api/students/:id`                 | Delete a student and their data                          |
+| POST   | `/api/students/bulk-delete`         | Delete multiple students                                 |
+| POST   | `/api/students/bulk-reset-password` | Reset passwords for multiple students                    |
 
 **Why these specific endpoints:**
 
@@ -1165,10 +1166,10 @@ Socket.io keeps a persistent connection and pushes updates instantly — the tea
 
 **Files created:**
 
-| File | Lines | Purpose |
-|------|-------|---------|
-| `renderer/src/pages/Students.jsx` | 805 | Full student management UI (list, modals, bulk actions) |
-| `server/src/routes/students.js` | 398 | All 8 student API endpoints with auth middleware |
+| File                              | Lines | Purpose                                                 |
+| --------------------------------- | ----- | ------------------------------------------------------- |
+| `renderer/src/pages/Students.jsx` | 805   | Full student management UI (list, modals, bulk actions) |
+| `server/src/routes/students.js`   | 398   | All 8 student API endpoints with auth middleware        |
 
 ---
 
@@ -1212,14 +1213,14 @@ Socket.io keeps a persistent connection and pushes updates instantly — the tea
 
 ## 📅 Milestones
 
-| Milestone               | Steps       | Status      |
-| ----------------------- | ----------- | ----------- |
-| **Backend Complete**    | Steps 1-11  | ✅ DONE     |
-| **Student UI Complete** | Steps 12-16 | ✅ DONE     |
-| **Teacher Dashboard**   | Steps 17-18 | ✅ DONE     |
-| **Teacher Full UI**     | Steps 19-21 | ✅ DONE     |
-| **Results & Analytics** | Step 22     | ⏳ Pending  |
-| **Production Ready**    | Steps 23-25 | ⏳ Pending  |
+| Milestone               | Steps       | Status     |
+| ----------------------- | ----------- | ---------- |
+| **Backend Complete**    | Steps 1-11  | ✅ DONE    |
+| **Student UI Complete** | Steps 12-16 | ✅ DONE    |
+| **Teacher Dashboard**   | Steps 17-18 | ✅ DONE    |
+| **Teacher Full UI**     | Steps 19-21 | ✅ DONE    |
+| **Results & Analytics** | Step 22     | ⏳ Pending |
+| **Production Ready**    | Steps 23-25 | ⏳ Pending |
 
 ---
 
@@ -1242,11 +1243,11 @@ cd packages/client && npx vite --port 5173
 
 ### 2. Access the apps
 
-| App | URL | Purpose |
-|-----|-----|---------|
-| **Server API** | `http://localhost:3000` | Backend (health: `/api/health`) |
-| **Teacher Dashboard** | `http://localhost:5174` | Teacher login, quiz management |
-| **Student Client** | `http://localhost:5173` | Student login, take quizzes |
+| App                   | URL                     | Purpose                         |
+| --------------------- | ----------------------- | ------------------------------- |
+| **Server API**        | `http://localhost:3000` | Backend (health: `/api/health`) |
+| **Teacher Dashboard** | `http://localhost:5174` | Teacher login, quiz management  |
+| **Student Client**    | `http://localhost:5173` | Student login, take quizzes     |
 
 ### 3. First-time teacher setup
 
@@ -1263,9 +1264,11 @@ cd packages/client && npx vite --port 5173
 ### 4. Create students
 
 **Option A: Via Teacher Dashboard**
+
 - Log into teacher dashboard → Navigate to **Students** → Click "Add Student"
 
 **Option B: Via API**
+
 ```
 POST http://localhost:3000/api/auth/register
 Body: { "email": "student@test.com", "password": "123456", "name": "Test Student" }
@@ -1442,3 +1445,265 @@ NextQuiz/
 ---
 
 _This document was last updated on February 24, 2026._
+
+---
+
+## 🎓 Possible Teacher/Viva Questions & Answers
+
+### 🔌 Q1: How does your system handle a sudden power outage mid-quiz?
+
+**Answer:** We have a **two-layer crash recovery** system:
+
+**Server side (sql.js + Write-Ahead Log):**
+
+- We use `sql.js` (pure JavaScript SQLite). Every database write is immediately flushed to disk ("save-on-write").
+- On top of that, we implement a **Write-Ahead Log (WAL)**: before any action is processed (e.g., student submits an answer), we first write an event to the `event_log` table with `processed = 0`. Only after the action completes successfully do we mark it `processed = 1`.
+- When the server restarts after a crash, the recovery module scans for unprocessed events and **replays** them. This guarantees no data is lost even if the server dies mid-operation.
+
+**Client side (IndexedDB via Dexie.js):**
+
+- The student's browser stores all quiz state (current question, answers, session info) in **IndexedDB** using the Dexie.js library.
+- IndexedDB is a built-in browser database that persists even if the browser crashes or the tab is closed.
+- When the student reopens the app, the Zustand store checks IndexedDB and **restores the exact state** — same question, same answers already submitted.
+- On reconnection, Socket.io re-establishes the connection, the client re-joins the session room, and syncs any state differences with the server.
+
+**Files involved:** `server/src/db/recovery.js` (server WAL replay), `client/src/db/index.js` (IndexedDB with Dexie.js), `client/src/stores/quizStore.js` (state restore via `restoreFromLocal()`).
+
+---
+
+### 🌐 Q2: How does this work without internet? What if there's no WiFi?
+
+**Answer:** NextQuiz is designed to work **entirely on a Local Area Network (LAN)** — no internet required at all.
+
+- The **teacher runs an Electron desktop app** that embeds the Fastify HTTP server as a child process. The server listens on port 3000 on the teacher's machine.
+- Students connect to the teacher's **LAN IP address** (e.g., `http://192.168.1.109:3000`) within the same network (WiFi router, LAN cable, or even a mobile hotspot).
+- All communication (REST API + Socket.io WebSockets) happens directly between the student's browser and the teacher's machine — no cloud, no internet.
+- The teacher dashboard displays the LAN IP on the Dashboard page so students know where to connect.
+
+**Files involved:** `server/src/index.js` (displays LAN IPs on startup), `teacher-app/main.js` (Electron embeds the server), `teacher-app/preload.js` (IPC bridge exposes `getServerIPs()` to the renderer).
+
+---
+
+### 🔀 Q3: How do you shuffle questions differently for each student while still being recoverable?
+
+**Answer:** We use a **seeded pseudo-random number generator** from the `seedrandom` library.
+
+- The seed is: `seed = sessionId + "-" + studentId`
+- Since the seed is deterministic (same session + same student = same seed), the "random" shuffle produces the **exact same question order** every time.
+- This means if power goes out and the student reconnects, we regenerate the shuffle with the same seed and get the identical order — all previous answers still map correctly to the right questions.
+- Without seeded random, a reconnecting student would get a different question order, and their saved answers would be mismatched.
+
+**Files involved:** `server/src/services/state-manager.js` (function `createStudentState()` uses `seedrandom` to generate `question_order`).
+
+---
+
+### 📴 Q4: What happens if a student loses connection while answering?
+
+**Answer:** The system has a complete **offline answer queue**:
+
+1. Student clicks an answer → saved to **Zustand store** (in-memory) immediately
+2. Simultaneously saved to **IndexedDB** (persistent) via `saveAnswerToDb()`
+3. If the socket is connected → emits `student:submit-answer` to the server → server confirms with `answer:confirmed`
+4. If the socket is **disconnected** → the answer is added to a **pending actions queue** in IndexedDB (`queueAction('SUBMIT_ANSWER', {...})`)
+5. Student can continue answering other questions — all saved locally
+6. When the connection is restored, Socket.io **auto-reconnects** (configured with `reconnection: true, reconnectionAttempts: Infinity`)
+7. On reconnect, the `syncPendingActions()` function processes the queue — replays all queued answers to the server in order
+8. Server confirms each one, and the client marks them as synced
+
+**The student never loses an answer**, whether the disconnect lasts 5 seconds or 5 minutes.
+
+**Files involved:** `client/src/services/socket.js` (functions `submitAnswer()`, `syncPendingActions()`, reconnect logic), `client/src/db/index.js` (`queueAction()`, `processPendingActions()`), `client/src/stores/quizStore.js` (`submitAnswer()` with `isOnline` flag).
+
+---
+
+### 👢 Q5: How does the "kick student" feature work?
+
+**Answer:** The teacher can remove a misbehaving student from the live quiz monitor.
+
+**Flow:**
+
+1. Teacher clicks the kick button (🚫) next to a student in the LiveMonitor page
+2. The teacher app calls `socket.emit('teacher:kick-student', { sessionId, studentId, reason })`
+3. Server handler in `teacherHandlers.js` updates the student's state to `status = 'kicked'` in the database
+4. Server emits `session:kicked` event to that specific student's socket
+5. Student's client receives the event → Zustand store sets `status: 'kicked'`
+6. The Quiz page renders a "🚫 Removed from Quiz" screen with the reason
+7. An `alert()` shows the kick reason, and the student is redirected to the lobby
+8. If the kicked student tries to rejoin with the same session code, the server checks `student_states` and rejects them: `"You have been removed from this session"`
+
+**Files involved:** `server/src/sockets/teacherHandlers.js` (`teacher:kick-student` handler), `server/src/sockets/studentHandlers.js` (kick check in `student:join-session`), `client/src/services/socket.js` (`session:kicked` listener), `client/src/pages/Quiz.jsx` (kicked UI screen).
+
+---
+
+### 📥 Q6: How does CSV/Excel import work for questions?
+
+**Answer:** Teachers can bulk-import questions from CSV or Excel files instead of adding them one by one.
+
+**Flow:**
+
+1. Teacher clicks "Import Questions" in the Quiz Editor
+2. A modal opens where they can select a `.csv`, `.xlsx`, or `.xls` file
+3. The file is uploaded via `POST /api/quiz/:quizId/questions/import` using `FormData` (multipart file upload)
+4. On the server, the `import.js` service parses the file:
+   - CSV → parsed with `csv-parse` library (handles commas, quotes, etc.)
+   - Excel → parsed with `xlsx` library (reads cell values from first sheet)
+5. Each row is validated: must have question text, valid type (`multiple_choice`, `true_false`, `short_answer`), correct answer, and for MC — at least 2 options
+6. Valid questions are bulk-inserted into the `questions` table with a single SQL transaction
+7. Response includes count of imported questions and any errors for skipped rows
+
+**CSV format expected:**
+
+```
+question,type,option_a,option_b,option_c,option_d,correct_answer,time_limit,points
+"What is 2+2?",multiple_choice,"3","4","5","6","B",30,10
+"Earth is flat",true_false,"","","","","false",15,5
+```
+
+**Files involved:** `server/src/services/import.js` (CSV/Excel parsing + validation), `server/src/routes/questions.js` (`POST /:quizId/questions/import` endpoint), `teacher-app/renderer/src/components/ImportModal.jsx` (file upload UI).
+
+---
+
+### 🗄️ Q7: Where exactly is IndexedDB used and why not just localStorage?
+
+**Answer:** IndexedDB is used on the **student client** for 4 purposes:
+
+| IndexedDB Table  | What's Stored                                           | Why                                                   |
+| ---------------- | ------------------------------------------------------- | ----------------------------------------------------- |
+| `auth`           | User email, token, role                                 | Restore login after browser close                     |
+| `currentSession` | Session ID, code, quiz title, status                    | Know which session to rejoin                          |
+| `quizState`      | Full state: questions, answers, currentIndex, timeLimit | Complete crash recovery — restore exact quiz position |
+| `pendingActions` | Queued socket events (answer submissions, etc.)         | Offline queue — sync when connection returns          |
+
+**Why not localStorage?**
+
+- localStorage has a **5MB limit** — quiz state with 50+ questions and answers can exceed this
+- localStorage only stores strings — we'd need `JSON.stringify/parse` for everything
+- localStorage is **synchronous** — blocks the main thread on large reads/writes
+- IndexedDB is **asynchronous**, supports **structured data** (objects, arrays, blobs), and has **much larger storage** (50MB+ typically)
+- Dexie.js makes IndexedDB as easy to use as `db.quizState.put(state)` and `db.quizState.get(id)`
+
+**Files involved:** `client/src/db/index.js` (Dexie schema + all CRUD functions: `saveQuizState()`, `getQuizState()`, `saveAnswer()`, `queueAction()`, `processPendingActions()`, etc.)
+
+---
+
+### ⚡ Q8: Why did you choose Fastify over Express.js?
+
+**Answer:**
+
+- Fastify is **2-3x faster** than Express in request handling (benchmarked)
+- Built-in **schema validation** for request/response (we use it for API input validation)
+- Better **plugin architecture** — CORS, static files, multipart uploads are all plugins
+- Fastify is more modern and actively maintained
+- For a quiz system handling 30+ concurrent students submitting answers, performance matters
+
+**Files involved:** `server/src/index.js` (Fastify server setup with CORS, static serving, Socket.io integration).
+
+---
+
+### 🔄 Q9: How does Socket.io handle real-time communication? Why not plain WebSockets?
+
+**Answer:** Socket.io adds several features on top of raw WebSockets:
+
+1. **Auto-reconnection** — If a student's connection drops (WiFi blip), Socket.io automatically retries with exponential backoff (`reconnectionDelay: 1000ms`, increasing up to `5000ms`). Raw WebSockets would just disconnect permanently.
+2. **Room management** — We use rooms to group sockets: `session:${sessionId}` for all students in a session, `teacher:${sessionId}` for the teacher. Broadcasting to a room (e.g., `io.to('session:ABC').emit('quiz:started')`) sends to all students at once.
+3. **Acknowledgements (callbacks)** — When a student submits an answer, they get a callback confirming the server received it. This is built into Socket.io — raw WebSockets don't have this.
+4. **Fallback to polling** — If WebSockets are blocked by a firewall, Socket.io falls back to HTTP long-polling transparently. Raw WebSockets would just fail.
+5. **Event-based API** — Named events like `quiz:started`, `student:submit-answer` make the code readable. Raw WebSockets use a single `onmessage` handler.
+6. **Authentication middleware** — We verify the token in the socket handshake before allowing the connection. Socket.io has built-in middleware support for this.
+
+**Files involved:** `server/src/sockets/index.js` (Socket.io setup, auth middleware, room management), `client/src/services/socket.js` (client-side Socket.io with reconnect config).
+
+---
+
+### 🏗️ Q10: Why Zustand instead of Redux or React Context?
+
+**Answer:**
+
+- **Much simpler API** — No actions, reducers, action types, dispatch. Just `set({ status: 'active' })`.
+- **Smaller bundle** — Zustand is ~1KB, Redux toolkit is ~30KB+
+- **No Provider wrapper needed** — Works outside React components too (we call `useQuizStore.getState()` inside `socket.js` which is not a React component)
+- **Built-in state selectors** — `useQuizStore((s) => s.status)` only re-renders when `status` changes, not the whole store
+- **Perfect for our 3 stores** — `authStore` (login state), `quizStore` (quiz progress + IndexedDB sync), `connectionStore` (network status)
+
+**Files involved:** `client/src/stores/authStore.js`, `client/src/stores/quizStore.js`, `client/src/stores/connectionStore.js`.
+
+---
+
+### 🖥️ Q11: Why Electron for the teacher app? Why not just a web page?
+
+**Answer:**
+
+- The teacher app needs to **embed the server** — with Electron, we fork the Fastify server as a child process. The teacher just opens the app, and the server starts automatically.
+- **System tray integration** — The server keeps running in the background even when the window is closed. A tray icon shows server status.
+- **Single-instance lock** — Prevents the teacher from accidentally opening two instances (which would conflict on port 3000).
+- **Auto-restart** — If the server crashes, Electron automatically restarts it within 3 seconds.
+- **Packaging** — We can build it into a `.exe` installer that includes everything (Node.js runtime, server code, student client files). The teacher doesn't need to install Node.js or run terminal commands.
+- In a regular web page, none of this is possible — you can't start a server process from a browser.
+
+**Files involved:** `teacher-app/main.js` (Electron main process: window, tray, server fork, IPC), `teacher-app/preload.js` (secure IPC bridge).
+
+---
+
+### 📊 Q12: How is scoring calculated?
+
+**Answer:**
+
+- When a student finishes (clicks "Finish Quiz" or time runs out), the server's `calculateScore()` function runs
+- It fetches all questions for the quiz from the database
+- For each question, it compares the student's answer (from `student_states.answers`) with the `correct_answer` in the `questions` table
+- Comparison is **case-insensitive** and **trimmed** (`answer.toLowerCase().trim() === correct.toLowerCase().trim()`)
+- Each correct answer earns the question's `points` value (default 10)
+- Final score = `(earnedPoints / totalPoints) * 100` as a percentage
+- The result includes a per-question breakdown: which questions the student got right/wrong, their answer vs. the correct answer
+
+**Files involved:** `server/src/services/state-manager.js` (functions `finishQuiz()` and `calculateScore()`).
+
+---
+
+### 🔐 Q13: How does authentication work? Is it secure?
+
+**Answer:**
+
+- Passwords are **hashed with bcrypt** (using `bcryptjs` library) — we never store plain text passwords
+- On login, the server generates a **UUID session token** and stores it in an in-memory Map (`token → userId`)
+- The client stores this token in localStorage and sends it as `Authorization: Bearer <token>` on every API request
+- For Socket.io, the token is sent in the handshake `auth` object and verified by middleware before the connection is allowed
+- **Teacher account creation** requires a setup key (`nextquiz-setup-2026`) — students can't create teacher accounts
+- Session tokens are invalidated on logout or server restart
+
+**Files involved:** `server/src/routes/auth.js` (login, register, token management), `server/src/sockets/index.js` (socket auth middleware).
+
+---
+
+### 📱 Q14: What does "PWA" mean for the student app? What advantages does it give?
+
+**Answer:** PWA = Progressive Web App. It means the student client is a regular website that can behave like a native app:
+
+- **Installable** — Students can "Add to Home Screen" on their phones, and it opens like a native app (no browser chrome)
+- **Offline-capable** — With service worker caching, the app shell loads even without network connection
+- **Responsive** — Mobile-first CSS design works on phones, tablets, and desktops
+- **No app store needed** — Students just visit the URL, no download/install required
+- In our project, the main offline capability comes from **IndexedDB** (quiz state) and **Socket.io reconnection** (sync queue), which work together to ensure no data is lost
+
+**Files involved:** `client/vite.config.js` (PWA plugin configuration), `client/index.html` (manifest link), `client/src/index.css` (mobile-first responsive CSS).
+
+---
+
+### 🧪 Q15: How would you test the crash recovery? Can you demonstrate it?
+
+**Answer (Demo steps):**
+
+1. Start the server, create a quiz, start a session
+2. Have a student join and answer 2-3 questions
+3. **Kill the server** (Ctrl+C in terminal) — simulating a crash
+4. Check: student's browser still has answers saved (IndexedDB)
+5. **Restart the server** — recovery module replays any unprocessed events
+6. Student refreshes the page — the app restores from IndexedDB, Socket.io reconnects, syncs state
+7. Student is back at the same question with all previous answers intact
+
+**For client-side crash:**
+
+1. Student is mid-quiz, close the browser tab entirely
+2. Open a new tab, navigate to the app URL
+3. App detects saved state in IndexedDB → asks to restore
+4. Student continues from exactly where they left off

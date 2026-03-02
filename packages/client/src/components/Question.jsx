@@ -57,6 +57,8 @@ function Question({ question, index, total, selectedAnswer, onAnswer }) {
             {options?.map((option, i) => {
               const letter = String.fromCharCode(65 + i); // A, B, C, D
               const isSelected = selectedAnswer === letter || selectedAnswer === i;
+              // option can be a string or an object {label, text}
+              const optionText = typeof option === 'object' ? (option.text || option.label || JSON.stringify(option)) : option;
               return (
                 <button
                   key={i}
@@ -66,7 +68,7 @@ function Question({ question, index, total, selectedAnswer, onAnswer }) {
                   aria-checked={isSelected}
                 >
                   <span className="option-letter">{letter}</span>
-                  <span className="option-text">{option}</span>
+                  <span className="option-text">{optionText}</span>
                   {isSelected && <span className="option-check">✓</span>}
                 </button>
               );

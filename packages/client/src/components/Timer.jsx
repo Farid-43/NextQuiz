@@ -15,8 +15,8 @@ function Timer({ startTime, timeLimit, onTimeUp, paused = false }) {
     if (!startTime || !timeLimit) return null;
 
     const elapsed = Date.now() - startTime;
-    // timeLimit can be in seconds or minutes - handle both
-    const timeLimitMs = timeLimit > 1000 ? timeLimit : timeLimit * 1000;
+    // timeLimit is always in seconds (from server settings)
+    const timeLimitMs = timeLimit * 1000;
     const remaining = timeLimitMs - elapsed;
     return Math.max(0, remaining);
   }, [startTime, timeLimit]);

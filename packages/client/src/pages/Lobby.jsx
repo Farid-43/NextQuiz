@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { initSocket, joinSession } from '../services/socket';
+import { disconnectSocket, joinSession } from '../services/socket';
 import useAuthStore from '../stores/authStore';
 import useConnectionStore from '../stores/connectionStore';
 import useQuizStore from '../stores/quizStore';
@@ -24,14 +24,10 @@ function Lobby() {
   const { isConnected, isReconnecting } = useConnectionStore();
 
   // Quiz store
-  const { session, status, resetQuiz } = useQuizStore();
+  const { session, status, reset: resetQuiz } = useQuizStore();
 
-  // Initialize socket on mount
-  useEffect(() => {
-    if (isAuthenticated && token) {
-      initSocket();
-    }
-  }, [isAuthenticated, token]);
+  // Socket is initialized by ProtectedRoute in App.jsx
+  // No need to initialize here
 
   // Redirect to login if not authenticated
   useEffect(() => {
@@ -43,11 +39,12 @@ function Lobby() {
   // Navigate to quiz when session becomes active
   useEffect(() => {
     if (status === 'active') {
-      navigate('/quiz');
+      const code = session?.sessionCode || session?.code || sessionCode;
+      navigate(code ? `/quiz/${code}` : '/quiz/session');
     } else if (status === 'waiting' && session) {
       // Stay on lobby with waiting status
     }
-  }, [status, session, navigate]);
+  }, [status, session, sessionCode, navigate]);
 
   const handleCodeChange = (e) => {
     // Only allow alphanumeric, convert to uppercase
@@ -85,6 +82,7 @@ function Lobby() {
   }, [sessionCode, isConnected]);
 
   const handleLogout = async () => {
+    disconnectSocket();
     await resetQuiz();
     await logout();
     navigate('/login');
@@ -138,7 +136,7 @@ function Lobby() {
             <p>Enter the session code provided by your teacher</p>
 
             {/* Connection status indicator */}
-            <div className={`connection-status ${isConnected ? 'connected' : 'disconnected'}`}>
+            <div className={`lobby-connection-status ${isConnected ? 'connected' : 'disconnected'}`}>
               {isReconnecting ? (
                 <>🔄 Reconnecting...</>
               ) : isConnected ? (
