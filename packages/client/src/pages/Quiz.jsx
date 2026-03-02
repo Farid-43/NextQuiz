@@ -55,12 +55,18 @@ function Quiz() {
     }
   }, [isAuthenticated, navigate]);
 
-  // Redirect if no session
+  // Redirect if no session or no questions loaded
   useEffect(() => {
     if (status === 'idle' || (!session && status !== 'finished')) {
       navigate('/lobby');
+      return;
     }
-  }, [status, session, navigate]);
+    // If active but no questions, something went wrong - go back to lobby to rejoin
+    if (status === 'active' && questions.length === 0) {
+      console.warn('⚠️ Active quiz but no questions loaded, redirecting to lobby');
+      navigate('/lobby');
+    }
+  }, [status, session, questions.length, navigate]);
 
   // Navigate to results when quiz is finished
   useEffect(() => {

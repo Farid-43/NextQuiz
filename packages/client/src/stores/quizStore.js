@@ -64,19 +64,21 @@ const useQuizStore = create((set, get) => ({
    * @param {Object} session - Session data from server
    */
   setSession: async (session) => {
+    const code = session.sessionCode || session.session_code || session.code;
+    const title = session.quizTitle || session.quiz_title || session.title;
     set({
-      session,
+      session: { ...session, sessionCode: code, quizTitle: title },
       sessionId: session.id,
-      sessionCode: session.code || session.sessionCode,
-      quizTitle: session.quizTitle || session.title,
+      sessionCode: code,
+      quizTitle: title,
       status: 'waiting',
     });
 
     // Save to IndexedDB
     await saveCurrentSession({
       sessionId: session.id,
-      sessionCode: session.code || session.sessionCode,
-      quizTitle: session.quizTitle || session.title,
+      sessionCode: code,
+      quizTitle: title,
       status: 'waiting',
     });
   },

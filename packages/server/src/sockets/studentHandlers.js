@@ -89,6 +89,7 @@ function studentHandlers(io, socket) {
         session: {
           id: session.id,
           quiz_title: session.quiz_title,
+          session_code: session.session_code,
           status: session.status,
           settings: JSON.parse(session.settings || "{}"),
           started_at: session.started_at,

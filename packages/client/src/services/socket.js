@@ -28,16 +28,22 @@ let pingInterval = null;
  * @returns {Socket} Socket.io client instance
  */
 export function initSocket(serverUrl = '') {
-  // Disconnect existing socket if any
-  if (socket?.connected) {
-    socket.disconnect();
-  }
-
   const token = useAuthStore.getState().token;
   
   if (!token) {
     console.warn('⚠️ Cannot initialize socket: No auth token');
     return null;
+  }
+
+  // If socket already exists and is connected with the same token, reuse it
+  if (socket?.connected && socket.auth?.token === token) {
+    console.log('🔌 Socket already connected, reusing');
+    return socket;
+  }
+
+  // Disconnect existing socket if any
+  if (socket) {
+    socket.disconnect();
   }
 
   // Create socket connection
@@ -81,14 +87,23 @@ function setupConnectionEvents() {
     // Sync pending actions that were queued while offline
     await syncPendingActions();
 
-    // If we were in an active quiz, request state sync
+    // If we were in an active quiz, re-join the room and sync state
     const quizStore = useQuizStore.getState();
     if (quizStore.sessionId && quizStore.status !== 'idle' && quizStore.status !== 'finished') {
+      console.log('🔄 Re-joining session room after reconnect...');
+      // First re-join the socket room so we receive broadcasts
+      socket.emit('room:join', { sessionId: quizStore.sessionId });
+      // Then request state sync
       console.log('🔄 Requesting state sync for active session...');
       socket.emit('student:sync-state', {}, (response) => {
         if (response?.success) {
           console.log('✅ State synced with server');
-          quizStore.restoreFromLocal(); // Update local state
+          // Only restore from IndexedDB if current in-memory state is missing questions
+          // (i.e., actual recovery scenario). Don't overwrite valid in-memory state.
+          const currentState = useQuizStore.getState();
+          if (!currentState.questions || currentState.questions.length === 0) {
+            quizStore.restoreFromLocal();
+          }
         }
       });
     }
@@ -108,6 +123,16 @@ function setupConnectionEvents() {
   // Connection error
   socket.on('connect_error', (error) => {
     console.error('❌ Connection error:', error.message);
+
+    // If the server rejected us due to auth, stop retrying and logout
+    const authErrors = ['Authentication required', 'Invalid or expired token', 'User not found', 'Authentication failed'];
+    if (authErrors.some(msg => error.message?.includes(msg))) {
+      console.warn('🔒 Auth rejected by server — logging out');
+      socket.disconnect();
+      useAuthStore.getState().logout();
+      return;
+    }
+
     const connectionStore = useConnectionStore.getState();
     connectionStore.setReconnecting(true);
     connectionStore.setConnected(false);

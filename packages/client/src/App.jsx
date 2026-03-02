@@ -1,7 +1,7 @@
 // packages/client/src/App.jsx
 // Main React application component with routing
 
-import { useEffect } from 'react';
+import { Component, useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 
 // Pages
@@ -21,6 +21,34 @@ import useAuthStore from './stores/authStore';
 
 // Socket service
 import { initSocket } from './services/socket';
+
+// Error Boundary to catch rendering crashes and show useful error instead of blank page
+class ErrorBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, error: null };
+  }
+  static getDerivedStateFromError(error) {
+    return { hasError: true, error };
+  }
+  componentDidCatch(error, info) {
+    console.error('🔴 React Error Boundary caught:', error, info);
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div style={{ padding: 40, fontFamily: 'sans-serif' }}>
+          <h2>Something went wrong</h2>
+          <pre style={{ color: 'red', whiteSpace: 'pre-wrap' }}>{this.state.error?.toString()}</pre>
+          <button onClick={() => { this.setState({ hasError: false }); window.location.href = '/lobby'; }}>
+            Go to Lobby
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 // Protected Route wrapper component
 function ProtectedRoute({ children }) {
@@ -66,6 +94,7 @@ function App() {
   }, []);
 
   return (
+    <ErrorBoundary>
     <BrowserRouter>
       <Routes>
         {/* Public routes */}
@@ -93,6 +122,8 @@ function App() {
             </ProtectedRoute>
           }
         />
+        {/* Redirect bare /quiz to lobby */}
+        <Route path="/quiz" element={<Navigate to="/lobby" replace />} />
         <Route
           path="/results"
           element={
@@ -109,6 +140,7 @@ function App() {
         <Route path="*" element={<Navigate to="/lobby" replace />} />
       </Routes>
     </BrowserRouter>
+    </ErrorBoundary>
   );
 }
 
