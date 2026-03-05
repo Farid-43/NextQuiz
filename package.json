@@ -19,7 +19,9 @@
     "start": "npm run start -w @nextquiz/server",
     "start:teacher": "npm run start -w @nextquiz/teacher-app",
     "install:all": "npm install",
-    "check": "node -v && npm -v && echo 'All good!'"
+    "check": "node -v && npm -v && echo 'All good!'",
+    "test": "npm test -w @nextquiz/server",
+    "test:critical": "npm run test:critical -w @nextquiz/server"
   },
   "devDependencies": {
     "concurrently": "^8.2.2"
