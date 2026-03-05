@@ -63,7 +63,7 @@ function getDatabase() {
  * This is our "WAL equivalent" - we save frequently to prevent data loss
  */
 function saveDatabase() {
-  if (db && dbPath) {
+  if (db && dbPath && dbPath !== ":memory:") {
     const data = db.export();
     const buffer = Buffer.from(data);
     fs.writeFileSync(dbPath, buffer);
@@ -149,6 +149,17 @@ function getLastInsertRowId() {
   return result[0]?.values[0]?.[0] || null;
 }
 
+/**
+ * Testing hook: inject an in-memory database for unit tests.
+ * This replaces the module-level `db` so all helpers (run/get/all/exec)
+ * operate on the test database without any closure tricks.
+ * @param {object} testDb - sql.js Database instance
+ */
+function _setDatabaseForTest(testDb) {
+  db = testDb;
+  dbPath = ":memory:";
+}
+
 module.exports = {
   initDatabase,
   getDatabase,
@@ -160,4 +171,5 @@ module.exports = {
   all,
   exec,
   getLastInsertRowId,
+  _setDatabaseForTest,
 };
