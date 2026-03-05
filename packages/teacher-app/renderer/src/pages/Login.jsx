@@ -58,7 +58,7 @@ export default function Login() {
             className={`btn btn-block ${mode === 'setup' ? 'btn-primary' : 'btn-ghost'}`}
             onClick={() => setMode('setup')}
           >
-            First-Time Setup
+            New Teacher
           </button>
         </div>
 

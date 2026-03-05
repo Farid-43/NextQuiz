@@ -20,6 +20,17 @@
     <meta name="apple-mobile-web-app-title" content="NextQuiz" />
     <link rel="apple-touch-icon" href="/pwa-192x192.svg" />
     <title>NextQuiz</title>
+    <!-- Nuke stale service workers & caches BEFORE the app loads -->
+    <script>
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistrations().then(function(regs) {
+          regs.forEach(function(r) { r.unregister(); });
+        });
+        caches.keys().then(function(names) {
+          names.forEach(function(n) { caches.delete(n); });
+        });
+      }
+    </script>
   </head>
   <body>
     <noscript>You need to enable JavaScript to run this app.</noscript>
