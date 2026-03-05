@@ -36,7 +36,7 @@ export default function Quizzes() {
   async function handleStartSession(quizId) {
     try {
       const data = await api.post(`/api/quiz/${quizId}/session`, {});
-      alert(`Session started! Code: ${data.session.code}`);
+      alert(`Session started! Code: ${data.session.session_code}`);
       loadQuizzes();
     } catch (err) {
       alert('Failed to start session: ' + err.message);

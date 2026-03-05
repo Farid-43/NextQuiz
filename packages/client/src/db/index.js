@@ -86,7 +86,10 @@ export async function saveAuth(user, token) {
   await db.auth.clear(); // Clear any existing auth
   await db.auth.put({
     id: 1, // Always use id=1 for single user
-    ...user,
+    userId: user.id, // Store user DB id separately so it doesn't overwrite IndexedDB key
+    email: user.email,
+    name: user.name,
+    role: user.role,
     token,
     savedAt: Date.now(),
   });

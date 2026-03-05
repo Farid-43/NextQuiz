@@ -81,7 +81,7 @@ function replayEvent(event) {
       const { newQuestionIndex } = payload;
 
       run(
-        `UPDATE student_quiz_state 
+        `UPDATE student_states 
          SET current_question_index = ?, last_updated = CURRENT_TIMESTAMP
          WHERE session_id = ? AND student_id = ?`,
         [newQuestionIndex, event.session_id, event.student_id]

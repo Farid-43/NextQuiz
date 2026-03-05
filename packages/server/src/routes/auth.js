@@ -265,7 +265,7 @@ async function authRoutes(fastify, options) {
       // Check if student has an active quiz session
       const activeState = get(
         `SELECT sq.*, qs.session_code, qs.status as session_status, q.title as quiz_title
-         FROM student_quiz_state sq
+         FROM student_states sq
          JOIN quiz_sessions qs ON sq.session_id = qs.id
          JOIN quizzes q ON qs.quiz_id = q.id
          WHERE sq.student_id = ? AND qs.status IN ('waiting', 'active')
@@ -313,22 +313,12 @@ async function authRoutes(fastify, options) {
   });
   
   // ============================================
-  // POST /api/auth/teacher/setup - Create teacher account (first-time setup)
+  // POST /api/auth/teacher/setup - Register a new teacher account
   // ============================================
   fastify.post("/teacher/setup", async (request, reply) => {
     const { email, password, name, setupKey } = request.body || {};
     
-    // Check if teacher already exists
-    const existingTeacher = get("SELECT id FROM users WHERE role = 'teacher'");
-    
-    if (existingTeacher) {
-      return reply.code(400).send({
-        success: false,
-        error: "Teacher account already exists. Use login instead.",
-      });
-    }
-    
-    // For first-time setup, require a setup key (can be changed or removed)
+    // Require a setup key to prevent unauthorized teacher registration
     const expectedSetupKey = process.env.TEACHER_SETUP_KEY || "nextquiz-setup-2026";
     
     if (setupKey !== expectedSetupKey) {
@@ -358,6 +348,32 @@ async function authRoutes(fastify, options) {
         success: false,
         error: "Password must be at least 6 characters",
       });
+    }
+    
+    // Check if email already exists
+    const existingUser = get("SELECT id, role FROM users WHERE email = ?", [email.toLowerCase()]);
+    
+    if (existingUser) {
+      if (existingUser.role === 'teacher') {
+        return reply.code(409).send({
+          success: false,
+          error: "This email is already registered as a teacher. Use login instead.",
+        });
+      }
+      // If registered as student, upgrade to teacher
+      const passwordHash = await bcrypt.hash(password, 10);
+      run(
+        `UPDATE users SET role = 'teacher', password_hash = ?, name = ? WHERE id = ?`,
+        [passwordHash, name.trim(), existingUser.id]
+      );
+      const user = get("SELECT id, email, name, role FROM users WHERE id = ?", [existingUser.id]);
+      const token = createSession(user.id, user.role);
+      console.log(`👨‍🏫 Student upgraded to teacher: ${user.name} (${user.email})`);
+      return {
+        success: true,
+        token,
+        user: { id: user.id, email: user.email, name: user.name, role: user.role },
+      };
     }
     
     // Hash password
@@ -393,11 +409,12 @@ async function authRoutes(fastify, options) {
   // GET /api/auth/check-teacher - Check if teacher exists
   // ============================================
   fastify.get("/check-teacher", async (request, reply) => {
-    const teacher = get("SELECT id FROM users WHERE role = 'teacher'");
+    const teachers = all("SELECT id FROM users WHERE role = 'teacher'");
     
     return {
       success: true,
-      teacherExists: !!teacher,
+      teacherExists: teachers.length > 0,
+      teacherCount: teachers.length,
     };
   });
 }

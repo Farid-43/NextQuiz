@@ -92,8 +92,7 @@ const useAuthStore = create(
           if (auth?.token) {
             set({
               user: {
-                id: auth.id,
-                visitorId: auth.visitorId,
+                id: auth.userId || auth.id,
                 email: auth.email,
                 name: auth.name,
                 role: auth.role,

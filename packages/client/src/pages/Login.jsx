@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import useAuthStore from '../stores/authStore';
+import { clearAuth } from '../db/index.js';
 import '../styles/Login.css';
 
 function Login() {
@@ -27,6 +28,11 @@ function Login() {
       navigate('/lobby');
     }
   }, [isAuthenticated, navigate]);
+
+  // Clear stale IndexedDB auth on login page mount
+  useEffect(() => {
+    clearAuth().catch(() => {});
+  }, []);
 
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });

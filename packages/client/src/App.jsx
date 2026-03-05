@@ -52,12 +52,34 @@ class ErrorBoundary extends Component {
 
 // Protected Route wrapper component
 function ProtectedRoute({ children }) {
-  const { isAuthenticated, isLoading, restoreAuth, token } = useAuthStore();
+  const { isAuthenticated, isLoading, restoreAuth, token, logout } = useAuthStore();
 
   useEffect(() => {
-    // Try to restore auth from IndexedDB on mount
-    restoreAuth();
-  }, [restoreAuth]);
+    // Only restore from IndexedDB if not already authenticated
+    if (!isAuthenticated) {
+      restoreAuth();
+    }
+  }, [isAuthenticated, restoreAuth]);
+
+  // Validate token against server on startup
+  useEffect(() => {
+    if (isAuthenticated && token) {
+      fetch('/api/auth/me', {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+        .then((res) => {
+          if (res.status === 401 || res.status === 403) {
+            // Only logout for actual auth failures, NOT server errors (500)
+            console.warn('🔒 Stored token is invalid — forcing re-login');
+            logout();
+          }
+        })
+        .catch(() => {
+          // Network error — don't logout, might be offline
+          console.warn('⚠️ Could not validate token (server unreachable)');
+        });
+    }
+  }, [isAuthenticated, token, logout]);
 
   // Initialize socket when authenticated
   useEffect(() => {
