@@ -126,7 +126,7 @@ function Question({ question, index, total, selectedAnswer, onAnswer }) {
   };
 
   const questionText = question.text || question.question_text;
-  const points = question.points || 10;
+  const points = question.points || 1;
 
   return (
     <div className="question-card">

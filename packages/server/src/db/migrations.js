@@ -58,8 +58,8 @@ function runMigrations() {
       question_text TEXT NOT NULL,
       options TEXT DEFAULT '[]',
       correct_answer TEXT NOT NULL,
-      time_limit INTEGER DEFAULT 30,
-      points INTEGER DEFAULT 10,
+      time_limit INTEGER DEFAULT NULL,
+      points INTEGER DEFAULT 1,
       order_index INTEGER NOT NULL,
       created_at INTEGER DEFAULT (strftime('%s', 'now') * 1000),
       FOREIGN KEY (quiz_id) REFERENCES quizzes(id) ON DELETE CASCADE

@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import '../styles/Timer.css';
 
-function Timer({ startTime, timeLimit, onTimeUp, paused = false }) {
+function Timer({ startTime, timeLimit, onTimeUp, paused = false, label = '' }) {
   const [timeRemaining, setTimeRemaining] = useState(null);
   const [isWarning, setIsWarning] = useState(false);
   const [isCritical, setIsCritical] = useState(false);
@@ -70,6 +70,7 @@ function Timer({ startTime, timeLimit, onTimeUp, paused = false }) {
   return (
     <div className={`timer ${isWarning ? 'warning' : ''} ${isCritical ? 'critical' : ''} ${paused ? 'paused' : ''}`}>
       <span className="timer-icon">{paused ? '⏸️' : '⏱️'}</span>
+      {label && <span className="timer-label">{label}:</span>}
       <span className="timer-value">{formatTime(timeRemaining)}</span>
       {paused && <span className="timer-paused-label">PAUSED</span>}
     </div>

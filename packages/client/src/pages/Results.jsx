@@ -103,7 +103,7 @@ function Results() {
       correctAnswer: resolveOptionText(correctAns, q),
       correct: isCorrect,
       points: item.points ?? 0,
-      maxPoints: q?.points || item.maxPoints || 10,
+      maxPoints: q?.points || item.maxPoints || 1,
     };
   };
 
@@ -120,7 +120,7 @@ function Results() {
             String(answer.answer).toLowerCase().trim() === String(q.correct_answer || '').toLowerCase().trim(),
           points: (answer?.answer != null && 
             String(answer.answer).toLowerCase().trim() === String(q.correct_answer || '').toLowerCase().trim())
-            ? (q.points || 10) : 0,
+            ? (q.points || 1) : 0,
         }, index);
       });
 

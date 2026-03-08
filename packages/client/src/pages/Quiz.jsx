@@ -2,7 +2,7 @@
 // Main quiz taking page
 // Step 16: Full integration with Zustand stores and Socket.io
 
-import { useCallback, useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import ConnectionStatus from '../components/ConnectionStatus';
 import Question from '../components/Question';
@@ -125,11 +125,41 @@ function Quiz() {
     }
   }, [questions.length, answeredCount, isConnected, endQuiz, navigate]);
 
-  // Handle time up
+  // Handle time up (quiz-wide timer)
   const handleTimeUp = useCallback(async () => {
     console.log('⏰ Time is up!');
     await socketFinishQuiz();
   }, []);
+
+  // Per-question timer: auto-advance when individual question time expires
+  const [questionStartTime, setQuestionStartTime] = useState(null);
+
+  // Track current question's time_limit
+  const currentQuestionTimeLimit = useMemo(
+    () => currentQuestion?.time_limit || null,
+    [currentQuestion]
+  );
+
+  // Reset question timer when navigating to a new question
+  useEffect(() => {
+    if (status === 'active' && currentQuestion) {
+      setQuestionStartTime(Date.now());
+    }
+  }, [currentIndex, status, currentQuestion?.id]);
+
+  // Handle per-question time up
+  const handleQuestionTimeUp = useCallback(async () => {
+    console.log(`⏰ Question ${currentIndex + 1} time expired`);
+    if (currentIndex < questions.length - 1) {
+      // Auto-advance to next question
+      const newIndex = currentIndex + 1;
+      await goToQuestion(newIndex);
+      navigateToQuestion(newIndex);
+    } else {
+      // Last question — auto-finish
+      await socketFinishQuiz();
+    }
+  }, [currentIndex, questions.length, goToQuestion]);
 
   // If waiting for quiz to start, show waiting screen
   if (status === 'waiting') {
@@ -207,13 +237,25 @@ function Quiz() {
             <span className="session-code">Code: {session.sessionCode}</span>
           )}
         </div>
-        {timeLimit && (
-          <Timer
-            startTime={startedAt}
-            timeLimit={timeLimit}
-            onTimeUp={handleTimeUp}
-          />
-        )}
+        <div className="quiz-timers">
+          {timeLimit && (
+            <Timer
+              startTime={startedAt}
+              timeLimit={timeLimit}
+              onTimeUp={handleTimeUp}
+              label="Quiz"
+            />
+          )}
+          {currentQuestionTimeLimit && status === 'active' && (
+            <Timer
+              key={`q-${currentIndex}-${questionStartTime}`}
+              startTime={questionStartTime}
+              timeLimit={currentQuestionTimeLimit}
+              onTimeUp={handleQuestionTimeUp}
+              label="Question"
+            />
+          )}
+        </div>
       </header>
 
       <div className="progress-bar">

@@ -84,7 +84,7 @@ describe("CSV Parsing", () => {
 "Q2",multiple_choice,A,B,A,500`;
 
     const results = parseCSV(Buffer.from(csv));
-    expect(results[0].time_limit).toBe(30); // too low → default 30
+    expect(results[0].time_limit).toBe(5); // too low → clamped to 5
     expect(results[1].time_limit).toBe(300); // too high → clamped to 300
   });
 
@@ -94,7 +94,7 @@ describe("CSV Parsing", () => {
 "Q2",multiple_choice,A,B,A,200`;
 
     const results = parseCSV(Buffer.from(csv));
-    expect(results[0].points).toBe(10); // too low → default 10
+    expect(results[0].points).toBe(1); // too low → default 1
     expect(results[1].points).toBe(100); // too high → clamped to 100
   });
 

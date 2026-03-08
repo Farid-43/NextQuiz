@@ -1,6 +1,12 @@
 /* packages/client/src/styles/Timer.css */
 /* Timer component styles */
 
+.quiz-timers {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
 .timer {
   display: flex;
   align-items: center;
@@ -13,6 +19,14 @@
 
 .timer-icon {
   font-size: 1.25rem;
+}
+
+.timer-label {
+  font-size: 0.8rem;
+  color: #666;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
 }
 
 .timer-value {

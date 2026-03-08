@@ -137,24 +137,24 @@ function normalizeQuestionRow(row, rowNumber) {
     }
   }
   
-  // Extract time limit (default 30 seconds)
-  let timeLimit = parseInt(
-    normalized.time_limit || 
-    normalized.time || 
-    normalized.seconds || 
-    "30"
-  );
-  if (isNaN(timeLimit) || timeLimit < 5) timeLimit = 30;
-  if (timeLimit > 300) timeLimit = 300; // Max 5 minutes
+  // Extract time limit (null = no timer)
+  const rawTimeLimit = normalized.time_limit || normalized.time || normalized.seconds || "";
+  let timeLimit = null;
+  if (rawTimeLimit !== "") {
+    const parsed = parseInt(rawTimeLimit);
+    if (!isNaN(parsed) && parsed > 0) {
+      timeLimit = Math.min(Math.max(parsed, 5), 300);
+    }
+  }
   
-  // Extract points (default 10)
+  // Extract points (default 1)
   let points = parseInt(
     normalized.points || 
     normalized.score || 
     normalized.marks || 
-    "10"
+    "1"
   );
-  if (isNaN(points) || points < 1) points = 10;
+  if (isNaN(points) || points < 1) points = 1;
   if (points > 100) points = 100;
   
   return {

@@ -1,9 +1,9 @@
-import { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
-import api from '../services/api';
-import QuestionForm from '../components/QuestionForm';
+import { DragDropContext, Draggable, Droppable } from '@hello-pangea/dnd';
+import { useEffect, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import ImportModal from '../components/ImportModal';
+import QuestionForm from '../components/QuestionForm';
+import api from '../services/api';
 
 const TYPE_ICONS = {
   multiple_choice: '🔤',
@@ -374,7 +374,7 @@ export default function QuizEditor() {
                                 <span className="type-badge">
                                   {TYPE_ICONS[question.type]} {TYPE_LABELS[question.type]}
                                 </span>
-                                <span>{question.points || 10} pts</span>
+                                <span>{question.points || 1} pts</span>
                                 {question.time_limit && (
                                   <span>⏱ {question.time_limit}s</span>
                                 )}
