@@ -66,6 +66,7 @@ const SCHEMA = `
     question_order TEXT DEFAULT '[]',
     current_index INTEGER DEFAULT 0,
     answers TEXT DEFAULT '{}',
+    manual_grades TEXT DEFAULT '{}',
     score INTEGER DEFAULT NULL,
     started_at INTEGER DEFAULT NULL,
     finished_at INTEGER DEFAULT NULL,

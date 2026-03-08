@@ -382,10 +382,21 @@ function calculateScore(sessionId, studentId, answers) {
   
   // Get all questions for this quiz
   const questions = all(
-    "SELECT id, correct_answer, points FROM questions WHERE quiz_id = ?",
+    "SELECT id, type, correct_answer, points FROM questions WHERE quiz_id = ?",
     [session.quiz_id]
   );
-  
+
+  // Get manual grades if any (safe for old DBs without the column)
+  let manualGrades = {};
+  try {
+    const state = get(
+      "SELECT manual_grades FROM student_states WHERE session_id = ? AND student_id = ?",
+      [sessionId, studentId]
+    );
+    manualGrades = JSON.parse((state && state.manual_grades) || "{}");
+  } catch (e) {
+    // Column may not exist yet in old databases
+  }  
   let correct = 0;
   let totalPoints = 0;
   let earnedPoints = 0;
@@ -395,21 +406,42 @@ function calculateScore(sessionId, studentId, answers) {
     totalPoints += question.points;
     
     const studentAnswer = answers[question.id];
-    const isCorrect = studentAnswer && 
+    const manualGrade = manualGrades[question.id];
+    const hasCorrectAnswer = question.correct_answer != null && question.correct_answer.toString().trim() !== '';
+    const isExactMatch = hasCorrectAnswer && studentAnswer && 
       studentAnswer.answer.toString().toLowerCase().trim() === 
       question.correct_answer.toString().toLowerCase().trim();
-    
-    if (isCorrect) {
-      correct++;
-      earnedPoints += question.points;
+
+    // Determine if this needs teacher review (short_answer that doesn't match and has no manual grade)
+    const isShortAnswer = question.type === 'short_answer';
+    const hasAnswer = studentAnswer && studentAnswer.answer != null && studentAnswer.answer !== '';
+    // If no correct answer set, all answered short answers need review
+    const needsReview = isShortAnswer && hasAnswer && !isExactMatch && !manualGrade;
+
+    // Determine correctness: manual grade overrides auto-grade for short answers
+    let isCorrect;
+    let pointsEarned;
+    if (manualGrade) {
+      isCorrect = manualGrade.points > 0;
+      pointsEarned = manualGrade.points;
+    } else {
+      isCorrect = !!isExactMatch;
+      pointsEarned = isCorrect ? question.points : 0;
     }
+    
+    if (isCorrect) correct++;
+    earnedPoints += pointsEarned;
     
     details.push({
       question_id: question.id,
+      type: question.type,
       student_answer: studentAnswer?.answer || null,
       correct_answer: question.correct_answer,
       is_correct: isCorrect,
-      points: isCorrect ? question.points : 0,
+      points: pointsEarned,
+      max_points: question.points,
+      needs_review: needsReview,
+      manually_graded: !!manualGrade,
     });
   }
   

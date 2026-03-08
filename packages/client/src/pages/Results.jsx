@@ -104,6 +104,8 @@ function Results() {
       correct: isCorrect,
       points: item.points ?? 0,
       maxPoints: q?.points || item.maxPoints || 1,
+      needsReview: item.needs_review || false,
+      type: item.type || q?.type || 'multiple_choice',
     };
   };
 
@@ -124,6 +126,18 @@ function Results() {
         }, index);
       });
 
+  // Split results: instant (MC/TF) vs pending (short answer needing review)
+  const pendingItems = details.filter(d => d.needsReview);
+  const gradedItems = details.filter(d => !d.needsReview);
+  const hasPending = pendingItems.length > 0;
+
+  // Instant score = earned from graded items only
+  const instantEarned = gradedItems.reduce((sum, d) => sum + d.points, 0);
+  const instantMax = gradedItems.reduce((sum, d) => sum + d.maxPoints, 0);
+  const pendingMax = pendingItems.reduce((sum, d) => sum + d.maxPoints, 0);
+  const instantPercent = totalPoints > 0 ? Math.round((instantEarned / totalPoints) * 100) : 0;
+  const instantPassed = instantPercent >= 50;
+
   return (
     <div className="results-page">
       <header className="results-header">
@@ -133,31 +147,71 @@ function Results() {
 
       <main className="results-main">
         <div className="score-card">
-          <div className={`score-circle ${passed ? 'passed' : 'failed'}`}>
-            <span className="score-value">{percentage}%</span>
-            <span className="score-label">Score</span>
-          </div>
+          {hasPending ? (
+            <>
+              <div className={`score-circle ${instantPassed ? 'passed' : 'failed'}`}>
+                <span className="score-value">{instantPercent}%</span>
+                <span className="score-label">Score so far</span>
+              </div>
 
-          <div className="score-details">
-            <div className="detail">
-              <span className="detail-value">{displayResults.correct || 0}</span>
-              <span className="detail-label">Correct</span>
-            </div>
-            <div className="detail">
-              <span className="detail-value">{displayResults.total || questions.length}</span>
-              <span className="detail-label">Total</span>
-            </div>
-            <div className="detail">
-              <span className="detail-value">
-                {earnedPoints}/{totalPoints}
-              </span>
-              <span className="detail-label">Points</span>
-            </div>
-          </div>
+              <div className="score-details">
+                <div className="detail">
+                  <span className="detail-value">{gradedItems.filter(d => d.correct).length}</span>
+                  <span className="detail-label">Correct</span>
+                </div>
+                <div className="detail">
+                  <span className="detail-value">{displayResults.total || questions.length}</span>
+                  <span className="detail-label">Total</span>
+                </div>
+                <div className="detail">
+                  <span className="detail-value">
+                    {instantEarned}/{totalPoints}
+                  </span>
+                  <span className="detail-label">Points</span>
+                </div>
+              </div>
 
-          <div className={`result-badge ${passed ? 'passed' : 'failed'}`}>
-            {passed ? '✓ Passed' : '✗ Not Passed'}
-          </div>
+              <div className="pending-notice" style={{
+                background: '#fff8e1', border: '1px solid #ffe082', borderRadius: '8px',
+                padding: '12px 16px', marginTop: '12px', textAlign: 'center'
+              }}>
+                <p style={{ margin: 0, fontWeight: 600, color: '#f57f17' }}>
+                  ⏳ {pendingItems.length} short answer question{pendingItems.length > 1 ? 's' : ''} pending teacher review
+                </p>
+                <p style={{ margin: '4px 0 0', fontSize: '0.85rem', color: '#666' }}>
+                  {pendingMax} more point{pendingMax > 1 ? 's' : ''} possible — your score will update after review
+                </p>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className={`score-circle ${passed ? 'passed' : 'failed'}`}>
+                <span className="score-value">{percentage}%</span>
+                <span className="score-label">Score</span>
+              </div>
+
+              <div className="score-details">
+                <div className="detail">
+                  <span className="detail-value">{displayResults.correct || 0}</span>
+                  <span className="detail-label">Correct</span>
+                </div>
+                <div className="detail">
+                  <span className="detail-value">{displayResults.total || questions.length}</span>
+                  <span className="detail-label">Total</span>
+                </div>
+                <div className="detail">
+                  <span className="detail-value">
+                    {earnedPoints}/{totalPoints}
+                  </span>
+                  <span className="detail-label">Points</span>
+                </div>
+              </div>
+
+              <div className={`result-badge ${passed ? 'passed' : 'failed'}`}>
+                {passed ? '✓ Passed' : '✗ Not Passed'}
+              </div>
+            </>
+          )}
 
           {displayResults.message && (
             <p className="result-message">{displayResults.message}</p>
@@ -169,11 +223,11 @@ function Results() {
             <h2>📝 Answer Review</h2>
             <div className="answers-list">
               {details.map((item, index) => (
-                <div key={index} className={`answer-item ${item.correct ? 'correct' : 'incorrect'}`}>
+                <div key={index} className={`answer-item ${item.needsReview ? 'pending' : item.correct ? 'correct' : 'incorrect'}`}>
                   <div className="answer-header">
                     <span className="question-number">Q{index + 1}</span>
-                    <span className={`status-badge ${item.correct ? 'correct' : 'incorrect'}`}>
-                      {item.correct ? '✓' : '✗'}
+                    <span className={`status-badge ${item.needsReview ? 'pending' : item.correct ? 'correct' : 'incorrect'}`}>
+                      {item.needsReview ? '⏳' : item.correct ? '✓' : '✗'}
                     </span>
                   </div>
                   <p className="question-text">{item.question}</p>
@@ -181,14 +235,22 @@ function Results() {
                     <p>
                       <strong>Your answer:</strong> {item.yourAnswer}
                     </p>
-                    {!item.correct && (
-                      <p className="correct-answer">
-                        <strong>Correct answer:</strong> {item.correctAnswer}
+                    {item.needsReview ? (
+                      <p className="pending-review" style={{ color: '#ffab00', fontStyle: 'italic' }}>
+                        Pending teacher review
                       </p>
+                    ) : (
+                      <>
+                        {!item.correct && (
+                          <p className="correct-answer">
+                            <strong>Correct answer:</strong> {item.correctAnswer}
+                          </p>
+                        )}
+                        <p className="points">
+                          <strong>Points:</strong> {item.points}/{item.maxPoints}
+                        </p>
+                      </>
                     )}
-                    <p className="points">
-                      <strong>Points:</strong> {item.points}/{item.maxPoints}
-                    </p>
                   </div>
                 </div>
               ))}

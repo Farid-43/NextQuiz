@@ -673,7 +673,7 @@ function teacherHandlers(io, socket) {
       
       // Get questions for detailed analysis
       const questions = all(
-        `SELECT q.id, q.question_text, q.correct_answer, q.points
+        `SELECT q.id, q.type, q.question_text, q.correct_answer, q.points
          FROM questions q
          WHERE q.quiz_id = ?
          ORDER BY q.order_index`,
@@ -703,6 +703,7 @@ function teacherHandlers(io, socket) {
         
         return {
           id: q.id,
+          type: q.type,
           question_text: q.question_text,
           correct_answer: q.correct_answer,
           points: q.points,

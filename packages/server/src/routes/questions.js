@@ -53,7 +53,7 @@ async function questionRoutes(fastify, options) {
       });
     }
 
-    if (!correct_answer) {
+    if (!correct_answer && type !== 'short_answer') {
       return reply.code(400).send({
         success: false,
         error: "Correct answer is required",
@@ -79,7 +79,7 @@ async function questionRoutes(fastify, options) {
         type,
         question_text.trim(),
         JSON.stringify(options || []),
-        correct_answer,
+        correct_answer || '',
         time_limit !== undefined && time_limit !== null && time_limit > 0 ? Math.min(Math.max(time_limit, 5), 300) : null,
         points || 1,
         orderIndex,

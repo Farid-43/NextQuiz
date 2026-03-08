@@ -132,10 +132,7 @@ export default function QuestionForm({ question, onSave, onClose }) {
       return;
     }
 
-    if (type === 'short_answer' && !correctAnswer.trim()) {
-      setError('Please enter the correct answer');
-      return;
-    }
+    // Short answer correct answer is optional — if left empty, all student answers go to manual review
 
     setSaving(true);
     try {
@@ -147,7 +144,7 @@ export default function QuestionForm({ question, onSave, onClose }) {
           : type === 'true_false'
             ? TF_OPTIONS
             : [],
-        correct_answer: type === 'short_answer' ? correctAnswer.trim().toLowerCase() : correctAnswer,
+        correct_answer: type === 'short_answer' ? (correctAnswer.trim() ? correctAnswer.trim().toLowerCase() : '') : correctAnswer,
         time_limit: timerEnabled ? Math.max(5, Math.min(300, timeLimit)) : null,
         points: Math.max(1, Math.min(100, points)),
       };
@@ -280,16 +277,18 @@ export default function QuestionForm({ question, onSave, onClose }) {
             {/* Short Answer */}
             {type === 'short_answer' && (
               <div className="form-group">
-                <label className="form-label">Correct Answer *</label>
+                <label className="form-label">Correct Answer (optional)</label>
                 <input
                   type="text"
                   className="form-input"
-                  placeholder="Enter the correct answer (case-insensitive)"
+                  placeholder="Enter the correct answer or leave empty for manual review"
                   value={correctAnswer}
                   onChange={e => setCorrectAnswer(e.target.value)}
                 />
                 <small className="text-muted" style={{ display: 'block', marginTop: '6px' }}>
-                  Student answers will be compared case-insensitively
+                  {correctAnswer.trim()
+                    ? 'Student answers will be compared case-insensitively'
+                    : 'All student answers will be sent to you for manual review'}
                 </small>
               </div>
             )}
