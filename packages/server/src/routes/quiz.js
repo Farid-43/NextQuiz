@@ -678,7 +678,7 @@ async function quizRoutes(fastify, options) {
 
     // Get questions for this quiz
     const questions = all(
-      `SELECT id, question_text, correct_answer, points, order_index, options
+      `SELECT id, type, question_text, correct_answer, points, order_index, options
        FROM questions WHERE quiz_id = ? ORDER BY order_index ASC`,
       [session.quiz_id]
     );
@@ -687,7 +687,7 @@ async function quizRoutes(fastify, options) {
 
     // Get all student states
     const studentStates = all(
-      `SELECT ss.student_id, ss.status, ss.answers, ss.score, ss.question_order,
+      `SELECT ss.student_id, ss.status, ss.answers, ss.manual_grades, ss.score, ss.question_order,
               ss.started_at, ss.finished_at,
               u.name as student_name, u.email as student_email
        FROM student_states ss
@@ -699,6 +699,7 @@ async function quizRoutes(fastify, options) {
     // Build per-student results with answer breakdown
     const students = studentStates.map((s) => {
       const answers = JSON.parse(s.answers || "{}");
+      const manualGrades = JSON.parse(s.manual_grades || "{}");
       const questionOrder = JSON.parse(s.question_order || "[]");
       const totalQ = questionOrder.length || questions.length;
 
@@ -706,18 +707,43 @@ async function quizRoutes(fastify, options) {
       let earned = 0;
       const answerDetails = questions.map((q) => {
         const studentAnswer = answers[q.id];
-        const isCorrect = studentAnswer &&
+        const manualGrade = manualGrades[q.id];
+        const hasCorrectAnswer = q.correct_answer != null && q.correct_answer.toString().trim() !== '';
+        const isExactMatch = hasCorrectAnswer && studentAnswer &&
           studentAnswer.answer.toString().toLowerCase().trim() ===
           q.correct_answer.toString().toLowerCase().trim();
+
+        const isShortAnswer = q.type === 'short_answer';
+        const hasAnswer = studentAnswer && studentAnswer.answer != null && studentAnswer.answer !== '';
+        const needsReview = isShortAnswer && hasAnswer && !isExactMatch && !manualGrade;
+
+        let isCorrect;
+        let pointsEarned;
+        if (manualGrade) {
+          isCorrect = manualGrade.points > 0;
+          pointsEarned = manualGrade.points;
+        } else {
+          isCorrect = !!isExactMatch;
+          pointsEarned = isCorrect ? q.points : 0;
+        }
+
         if (isCorrect) {
           correct++;
-          earned += q.points;
+          earned += pointsEarned;
+        } else {
+          earned += pointsEarned; // could be partial from manual grade
         }
         return {
           question_id: q.id,
+          type: q.type,
+          question_text: q.question_text,
           student_answer: studentAnswer?.answer ?? null,
           correct_answer: q.correct_answer,
-          correct: !!isCorrect,
+          correct: isCorrect,
+          points_earned: pointsEarned,
+          max_points: q.points,
+          needs_review: needsReview,
+          manually_graded: !!manualGrade,
         };
       });
 
@@ -754,13 +780,15 @@ async function quizRoutes(fastify, options) {
         const sa = answers[q.id];
         if (sa) {
           totalAnswered++;
-          if (sa.answer.toString().toLowerCase().trim() === q.correct_answer.toLowerCase().trim()) {
+          if (sa.answer && q.correct_answer && q.correct_answer.trim() !== '' &&
+              sa.answer.toString().toLowerCase().trim() === q.correct_answer.toLowerCase().trim()) {
             correctCount++;
           }
         }
       }
       return {
         id: q.id,
+        type: q.type,
         question_text: q.question_text,
         correct_answer: q.correct_answer,
         points: q.points,
@@ -806,6 +834,105 @@ async function quizRoutes(fastify, options) {
       },
       students,
       questionAnalysis,
+    };
+  });
+
+  // ============================================
+  // POST /api/quiz/session/:sessionId/grade - Teacher manually grades a short answer
+  // ============================================
+  fastify.post("/session/:sessionId/grade", { preHandler: authenticateTeacher }, async (request, reply) => {
+    const { sessionId } = request.params;
+    const { studentId, questionId, points } = request.body || {};
+    const teacherId = request.user.id;
+
+    if (!studentId || !questionId || points === undefined) {
+      return reply.code(400).send({ success: false, error: "studentId, questionId, and points are required" });
+    }
+
+    // Verify teacher owns this session
+    const session = get(
+      `SELECT qs.id, qs.quiz_id FROM quiz_sessions qs
+       JOIN quizzes q ON q.id = qs.quiz_id
+       WHERE qs.id = ? AND q.teacher_id = ?`,
+      [sessionId, teacherId]
+    );
+    if (!session) {
+      return reply.code(404).send({ success: false, error: "Session not found" });
+    }
+
+    // Verify question belongs to the quiz and is short_answer
+    const question = get(
+      "SELECT id, type, points as max_points FROM questions WHERE id = ? AND quiz_id = ?",
+      [questionId, session.quiz_id]
+    );
+    if (!question) {
+      return reply.code(404).send({ success: false, error: "Question not found" });
+    }
+    if (question.type !== 'short_answer') {
+      return reply.code(400).send({ success: false, error: "Only short answer questions can be manually graded" });
+    }
+
+    // Clamp points
+    const gradedPoints = Math.max(0, Math.min(Number(points), question.max_points));
+
+    // Get current student state
+    const state = get(
+      "SELECT id, manual_grades, answers FROM student_states WHERE session_id = ? AND student_id = ?",
+      [sessionId, studentId]
+    );
+    if (!state) {
+      return reply.code(404).send({ success: false, error: "Student state not found" });
+    }
+
+    // Update manual grades
+    const manualGrades = JSON.parse(state.manual_grades || "{}");
+    manualGrades[questionId] = {
+      points: gradedPoints,
+      graded_at: Date.now(),
+    };
+
+    run(
+      "UPDATE student_states SET manual_grades = ? WHERE id = ?",
+      [JSON.stringify(manualGrades), state.id]
+    );
+
+    // Recalculate score with manual grades applied
+    const answers = JSON.parse(state.answers || "{}");
+    const questions = all(
+      "SELECT id, type, correct_answer, points FROM questions WHERE quiz_id = ?",
+      [session.quiz_id]
+    );
+
+    let earnedPoints = 0;
+    let totalPoints = 0;
+    for (const q of questions) {
+      totalPoints += q.points;
+      const studentAnswer = answers[q.id];
+      const mg = manualGrades[q.id];
+      if (mg) {
+        earnedPoints += mg.points;
+      } else {
+        const isCorrect = studentAnswer &&
+          studentAnswer.answer.toString().toLowerCase().trim() ===
+          q.correct_answer.toString().toLowerCase().trim();
+        if (isCorrect) earnedPoints += q.points;
+      }
+    }
+    const newScore = totalPoints > 0 ? Math.round((earnedPoints / totalPoints) * 100) : 0;
+
+    run(
+      "UPDATE student_states SET score = ? WHERE id = ?",
+      [newScore, state.id]
+    );
+
+    saveDatabase();
+
+    return {
+      success: true,
+      questionId,
+      studentId,
+      points: gradedPoints,
+      newScore,
     };
   });
 

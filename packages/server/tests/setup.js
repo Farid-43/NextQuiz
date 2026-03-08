@@ -39,8 +39,8 @@ const SCHEMA = `
     question_text TEXT NOT NULL,
     options TEXT DEFAULT '[]',
     correct_answer TEXT NOT NULL,
-    time_limit INTEGER DEFAULT 30,
-    points INTEGER DEFAULT 10,
+    time_limit INTEGER DEFAULT NULL,
+    points INTEGER DEFAULT 1,
     order_index INTEGER DEFAULT 0,
     created_at INTEGER DEFAULT (strftime('%s','now') * 1000),
     FOREIGN KEY (quiz_id) REFERENCES quizzes(id) ON DELETE CASCADE
@@ -66,6 +66,7 @@ const SCHEMA = `
     question_order TEXT DEFAULT '[]',
     current_index INTEGER DEFAULT 0,
     answers TEXT DEFAULT '{}',
+    manual_grades TEXT DEFAULT '{}',
     score INTEGER DEFAULT NULL,
     started_at INTEGER DEFAULT NULL,
     finished_at INTEGER DEFAULT NULL,

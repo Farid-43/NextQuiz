@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 
 const QUESTION_TYPES = [
   { value: 'multiple_choice', label: 'Multiple Choice', icon: '🔤' },
@@ -25,8 +25,9 @@ export default function QuestionForm({ question, onSave, onClose }) {
   const [questionText, setQuestionText] = useState('');
   const [options, setOptions] = useState(DEFAULT_OPTIONS);
   const [correctAnswer, setCorrectAnswer] = useState('');
+  const [timerEnabled, setTimerEnabled] = useState(false);
   const [timeLimit, setTimeLimit] = useState(30);
-  const [points, setPoints] = useState(10);
+  const [points, setPoints] = useState(1);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
 
@@ -35,8 +36,9 @@ export default function QuestionForm({ question, onSave, onClose }) {
       setType(question.type || 'multiple_choice');
       setQuestionText(question.question_text || '');
       setCorrectAnswer(question.correct_answer || '');
-      setTimeLimit(question.time_limit || 30);
-      setPoints(question.points || 10);
+      setTimerEnabled(question.time_limit != null && question.time_limit > 0);
+      setTimeLimit(question.time_limit > 0 ? question.time_limit : 30);
+      setPoints(question.points || 1);
 
       if (question.type === 'true_false') {
         setOptions(TF_OPTIONS);
@@ -130,10 +132,7 @@ export default function QuestionForm({ question, onSave, onClose }) {
       return;
     }
 
-    if (type === 'short_answer' && !correctAnswer.trim()) {
-      setError('Please enter the correct answer');
-      return;
-    }
+    // Short answer correct answer is optional — if left empty, all student answers go to manual review
 
     setSaving(true);
     try {
@@ -145,8 +144,8 @@ export default function QuestionForm({ question, onSave, onClose }) {
           : type === 'true_false'
             ? TF_OPTIONS
             : [],
-        correct_answer: type === 'short_answer' ? correctAnswer.trim().toLowerCase() : correctAnswer,
-        time_limit: Math.max(5, Math.min(300, timeLimit)),
+        correct_answer: type === 'short_answer' ? (correctAnswer.trim() ? correctAnswer.trim().toLowerCase() : '') : correctAnswer,
+        time_limit: timerEnabled ? Math.max(5, Math.min(300, timeLimit)) : null,
         points: Math.max(1, Math.min(100, points)),
       };
 
@@ -278,16 +277,18 @@ export default function QuestionForm({ question, onSave, onClose }) {
             {/* Short Answer */}
             {type === 'short_answer' && (
               <div className="form-group">
-                <label className="form-label">Correct Answer *</label>
+                <label className="form-label">Correct Answer (optional)</label>
                 <input
                   type="text"
                   className="form-input"
-                  placeholder="Enter the correct answer (case-insensitive)"
+                  placeholder="Enter the correct answer or leave empty for manual review"
                   value={correctAnswer}
                   onChange={e => setCorrectAnswer(e.target.value)}
                 />
                 <small className="text-muted" style={{ display: 'block', marginTop: '6px' }}>
-                  Student answers will be compared case-insensitively
+                  {correctAnswer.trim()
+                    ? 'Student answers will be compared case-insensitively'
+                    : 'All student answers will be sent to you for manual review'}
                 </small>
               </div>
             )}
@@ -295,15 +296,32 @@ export default function QuestionForm({ question, onSave, onClose }) {
             {/* Time & Points Row */}
             <div className="form-row">
               <div className="form-group" style={{ flex: 1 }}>
-                <label className="form-label">Time Limit (seconds)</label>
-                <input
-                  type="number"
-                  className="form-input"
-                  min={5}
-                  max={300}
-                  value={timeLimit}
-                  onChange={e => setTimeLimit(Number(e.target.value))}
-                />
+                <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span>⏱ Time Limit</span>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.85rem', fontWeight: 'normal', cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={timerEnabled}
+                      onChange={e => setTimerEnabled(e.target.checked)}
+                    />
+                    Enable
+                  </label>
+                </label>
+                {timerEnabled ? (
+                  <input
+                    type="number"
+                    className="form-input"
+                    min={5}
+                    max={300}
+                    value={timeLimit}
+                    onChange={e => setTimeLimit(Number(e.target.value))}
+                    placeholder="Seconds (5-300)"
+                  />
+                ) : (
+                  <div style={{ padding: '8px 12px', background: '#f5f7fa', borderRadius: '6px', color: '#999', fontSize: '0.9rem' }}>
+                    No timer for this question
+                  </div>
+                )}
               </div>
               <div className="form-group" style={{ flex: 1 }}>
                 <label className="form-label">Points</label>

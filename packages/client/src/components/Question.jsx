@@ -2,11 +2,16 @@
 // Displays a single question with answer options
 // Step 16: Enhanced with better UX and accessibility
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import '../styles/Question.css';
 
 function Question({ question, index, total, selectedAnswer, onAnswer }) {
   const [localAnswer, setLocalAnswer] = useState(selectedAnswer || '');
+
+  // Reset local answer when question changes
+  useEffect(() => {
+    setLocalAnswer(selectedAnswer || '');
+  }, [question?.id, selectedAnswer]);
 
   // Handle option selection for multiple choice and true/false
   const handleOptionSelect = useCallback((value) => {
@@ -126,7 +131,7 @@ function Question({ question, index, total, selectedAnswer, onAnswer }) {
   };
 
   const questionText = question.text || question.question_text;
-  const points = question.points || 10;
+  const points = question.points || 1;
 
   return (
     <div className="question-card">

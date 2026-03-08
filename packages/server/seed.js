@@ -156,7 +156,7 @@ async function seed() {
       const qid = uuidv4();
       run(
         "INSERT INTO questions (id, quiz_id, type, question_text, options, correct_answer, time_limit, points, order_index) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        [qid, quizId, "multiple_choice", q.q, JSON.stringify(q.opts), q.ans, 30, 10, idx]
+        [qid, quizId, "multiple_choice", q.q, JSON.stringify(q.opts), q.ans, 30, 1, idx]
       );
       questionIds.push({ id: qid, correct: q.ans, opts: q.opts });
     });

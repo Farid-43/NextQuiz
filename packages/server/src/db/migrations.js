@@ -58,8 +58,8 @@ function runMigrations() {
       question_text TEXT NOT NULL,
       options TEXT DEFAULT '[]',
       correct_answer TEXT NOT NULL,
-      time_limit INTEGER DEFAULT 30,
-      points INTEGER DEFAULT 10,
+      time_limit INTEGER DEFAULT NULL,
+      points INTEGER DEFAULT 1,
       order_index INTEGER NOT NULL,
       created_at INTEGER DEFAULT (strftime('%s', 'now') * 1000),
       FOREIGN KEY (quiz_id) REFERENCES quizzes(id) ON DELETE CASCADE
@@ -99,6 +99,7 @@ function runMigrations() {
       question_order TEXT NOT NULL,
       current_index INTEGER DEFAULT 0,
       answers TEXT DEFAULT '{}',
+      manual_grades TEXT DEFAULT '{}',
       score INTEGER DEFAULT NULL,
       started_at INTEGER DEFAULT (strftime('%s', 'now') * 1000),
       finished_at INTEGER DEFAULT NULL,
@@ -133,6 +134,15 @@ function runMigrations() {
   db.run(`CREATE INDEX IF NOT EXISTS idx_student_states_session ON student_states(session_id)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_event_log_unprocessed ON event_log(processed) WHERE processed = 0`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_session_code ON quiz_sessions(session_code)`);
+
+  // ============================================
+  // COLUMN MIGRATIONS (safe for existing DBs)
+  // ============================================
+  try {
+    db.run(`ALTER TABLE student_states ADD COLUMN manual_grades TEXT DEFAULT '{}'`);
+  } catch (e) {
+    // Column already exists — ignore
+  }
 
   // Save all changes
   saveDatabase();

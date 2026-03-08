@@ -136,6 +136,21 @@ export default function Results() {
     return m > 0 ? `${m}m ${s}s` : `${s}s`;
   }
 
+  // Grade a short answer manually
+  const gradeAnswer = async (studentId, questionId, points) => {
+    try {
+      await api.post(`/api/quiz/session/${selectedSession}/grade`, {
+        studentId,
+        questionId,
+        points,
+      });
+      // Reload results to reflect updated score
+      loadResults(selectedSession);
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
   // Empty state
   if (!loading && sessions.length === 0) {
     return (
@@ -312,6 +327,7 @@ export default function Results() {
                       rank={idx + 1}
                       expanded={expandedStudent === student.id}
                       onToggle={() => setExpandedStudent(expandedStudent === student.id ? null : student.id)}
+                      onGrade={gradeAnswer}
                       formatTime={formatTime}
                     />
                   ))}
@@ -332,7 +348,7 @@ export default function Results() {
   );
 }
 
-function StudentRow({ student, rank, expanded, onToggle, formatTime }) {
+function StudentRow({ student, rank, expanded, onToggle, onGrade, formatTime }) {
   const pctColor = student.percentage >= 80 ? 'var(--success)' : student.percentage >= 50 ? 'var(--warning)' : 'var(--danger)';
 
   return (
@@ -390,20 +406,86 @@ function StudentRow({ student, rank, expanded, onToggle, formatTime }) {
       {expanded && (
         <tr>
           <td colSpan={7} style={{ padding: '12px 16px', background: 'rgba(255,255,255,0.02)' }}>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-              {student.answers.map((a, i) => (
-                <div key={i} style={{
-                  padding: '6px 12px',
-                  borderRadius: 6,
-                  fontSize: '0.85em',
-                  fontWeight: 500,
-                  background: a.correct ? 'rgba(0,200,83,0.15)' : 'rgba(255,68,68,0.15)',
-                  color: a.correct ? '#66ff99' : '#ff6b6b',
-                  border: `1px solid ${a.correct ? 'rgba(0,200,83,0.3)' : 'rgba(255,68,68,0.3)'}`,
-                }}>
-                  Q{i + 1}: {a.correct ? '✓' : '✗'}
-                </div>
-              ))}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {student.answers.map((a, i) => {
+                const isShortAnswer = a.type === 'short_answer';
+                const needsReview = a.needs_review;
+
+                // Short answer: show answer text + grade buttons
+                if (isShortAnswer && (needsReview || a.manually_graded || a.student_answer)) {
+                  const borderColor = needsReview ? 'rgba(255,171,0,0.4)' : a.correct ? 'rgba(0,200,83,0.3)' : 'rgba(255,68,68,0.3)';
+                  const bgColor = needsReview ? 'rgba(255,171,0,0.08)' : a.correct ? 'rgba(0,200,83,0.08)' : 'rgba(255,68,68,0.08)';
+                  return (
+                    <div key={i} style={{
+                      padding: '8px 12px',
+                      borderRadius: 8,
+                      border: `1px solid ${borderColor}`,
+                      background: bgColor,
+                    }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+                        <div style={{ flex: 1 }}>
+                          <span style={{ fontSize: '0.78em', color: '#888' }}>Q{i + 1} (Short Answer):</span>
+                          {a.question_text && (
+                            <div style={{ fontSize: '0.85em', color: '#ccc', marginTop: 2 }}>
+                              {a.question_text}
+                            </div>
+                          )}
+                          <div style={{ fontWeight: 500, marginTop: 4 }}>
+                            Student answer: &ldquo;{a.student_answer || 'No answer'}&rdquo;
+                          </div>
+                          {a.manually_graded && (
+                            <span style={{ fontSize: '0.75em', color: '#888' }}>Manually graded</span>
+                          )}
+                        </div>
+                        {needsReview ? (
+                          <div style={{ display: 'flex', gap: 6 }}>
+                            <button
+                              className="btn btn-sm"
+                              style={{ background: 'rgba(0,200,83,0.2)', color: '#66ff99', border: '1px solid rgba(0,200,83,0.4)', padding: '4px 12px', borderRadius: 6, cursor: 'pointer', fontSize: '0.85em' }}
+                              onClick={() => onGrade(student.id, a.question_id, a.max_points)}
+                            >
+                              ✓ Accept ({a.max_points} pt)
+                            </button>
+                            <button
+                              className="btn btn-sm"
+                              style={{ background: 'rgba(255,68,68,0.2)', color: '#ff6b6b', border: '1px solid rgba(255,68,68,0.4)', padding: '4px 12px', borderRadius: 6, cursor: 'pointer', fontSize: '0.85em' }}
+                              onClick={() => onGrade(student.id, a.question_id, 0)}
+                            >
+                              ✗ Reject
+                            </button>
+                          </div>
+                        ) : (
+                          <span style={{
+                            padding: '4px 10px',
+                            borderRadius: 12,
+                            fontSize: '0.8em',
+                            fontWeight: 600,
+                            color: a.correct ? '#66ff99' : '#ff6b6b',
+                          }}>
+                            {a.correct ? `✓ ${a.points_earned ?? a.max_points}pt` : '✗ 0pt'}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                }
+
+                // Regular question: simple badge
+                return (
+                  <div key={i} style={{
+                    display: 'inline-block',
+                    padding: '6px 12px',
+                    borderRadius: 6,
+                    fontSize: '0.85em',
+                    fontWeight: 500,
+                    background: a.correct ? 'rgba(0,200,83,0.15)' : 'rgba(255,68,68,0.15)',
+                    color: a.correct ? '#66ff99' : '#ff6b6b',
+                    border: `1px solid ${a.correct ? 'rgba(0,200,83,0.3)' : 'rgba(255,68,68,0.3)'}`,
+                  }}>
+                    Q{i + 1}: {a.correct ? '✓' : '✗'}
+                  </div>
+                );
+              })}
             </div>
           </td>
         </tr>
