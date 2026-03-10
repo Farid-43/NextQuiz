@@ -78,16 +78,30 @@ function startServer() {
     return;
   }
 
-  const serverPath = path.join(__dirname, '..', 'server', 'src', 'index.js');
+  // In production (packaged), server is in resources/server/
+  // In development, it's at ../server/
+  let serverPath;
+  if (app.isPackaged) {
+    serverPath = path.join(process.resourcesPath, 'server', 'src', 'index.js');
+  } else {
+    serverPath = path.join(__dirname, '..', 'server', 'src', 'index.js');
+  }
 
   console.log(`Starting embedded server from: ${serverPath}`);
+
+  // Set the data directory to a writable location in production
+  const dataDir = app.isPackaged
+    ? path.join(app.getPath('userData'), 'data')
+    : undefined;
 
   serverProcess = fork(serverPath, [], {
     env: {
       ...process.env,
+      ELECTRON_RUN_AS_NODE: '1',
       ELECTRON: 'true',
       PORT: String(serverPort),
-      NODE_ENV: process.env.NODE_ENV || 'production'
+      NODE_ENV: process.env.NODE_ENV || 'production',
+      ...(dataDir ? { NEXTQUIZ_DATA_DIR: dataDir } : {})
     },
     stdio: ['pipe', 'pipe', 'pipe', 'ipc']
   });

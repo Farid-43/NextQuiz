@@ -21,7 +21,8 @@ async function initDatabase() {
   SQL = await initSqlJs();
 
   // Ensure data directory exists
-  const dataDir = path.join(__dirname, "../../data");
+  // Use NEXTQUIZ_DATA_DIR env var if set (Electron production), otherwise default
+  const dataDir = process.env.NEXTQUIZ_DATA_DIR || path.join(__dirname, "../../data");
   if (!fs.existsSync(dataDir)) {
     fs.mkdirSync(dataDir, { recursive: true });
   }
