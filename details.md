@@ -1,7 +1,7 @@
 # 📋 NextQuiz Development Progress Report
 
 > **Document Created:** February 4, 2026  
-> **Last Updated:** February 24, 2026  
+> **Last Updated:** February 25, 2026  
 > **Project:** NextQuiz - LAN-Based Offline Quiz System  
 > **Team:** 2 Members (Teammate A & Teammate B)
 
@@ -10,14 +10,14 @@
 ## 📊 Current Progress Overview
 
 ```
-Progress: ████████████████████░░░░░ 84% Complete (21/25 Steps)
+Progress: ████████████████████████░ 96% Complete (24/25 Steps)
 
 ✅ Phase 1: Project Setup (Steps 1-3)     - COMPLETE
 ✅ Phase 2: Server Core (Steps 4-8)       - COMPLETE
 ✅ Phase 3: Real-time (Steps 9-11)        - COMPLETE
 ✅ Phase 4: Student Client (Steps 12-16)  - COMPLETE
-✅ Phase 5: Teacher App (Steps 17-21)     - COMPLETE ← NEW!
-⏳ Phase 6: Testing & Polish (Steps 22-25) - IN PROGRESS (Step 22 remaining)
+✅ Phase 5: Teacher App (Steps 17-21)     - COMPLETE
+⏳ Phase 6: Testing & Polish (Steps 22-25) - 3/4 DONE (Step 25 remaining)
 ```
 
 ---
@@ -37,8 +37,10 @@ We've completed the **entire backend, student frontend, AND teacher desktop app*
 - ✅ Quiz editor with drag-drop reordering and CSV/Excel import
 - ✅ Live quiz monitor with real-time WebSocket updates
 - ✅ Full student management (CRUD, bulk import, bulk actions)
-- ⏳ Results & Analytics page (placeholder — Step 22)
-- ⏳ Testing, Build, and Documentation (Steps 23-25)
+- ✅ Results & Analytics with manual grading (Step 22)
+- ✅ Critical path testing — 118 tests passing (Step 23)
+- ✅ Electron app built & packaged as Windows installer (Step 24)
+- ⏳ Documentation & user guides (Step 25)
 
 ```
 CURRENT STATE:
@@ -1177,28 +1179,66 @@ Socket.io keeps a persistent connection and pushes updates instantly — the tea
 
 ### Phase 6: Testing & Polish (Steps 22-25)
 
-#### Step 22: Results & Analytics Page ⏳
+#### Step 22: Results & Analytics + Manual Grading ✅
 
-- Score distribution charts
-- Per-question analysis (which questions students got wrong)
-- Export results to CSV/Excel
-- Currently a placeholder page — needs full implementation
+**What we did:**
+- Added `manual_grades` column to `student_states` table for short-answer grading
+- Created `POST /api/quiz/session/:sessionId/grade` endpoint for teacher manual grading
+- Updated `calculateScore()` to respect manual grades for short-answer questions
+- Results API now returns `needs_review`, `points_earned`, `max_points`, `manually_graded` fields
+- Changed defaults: `time_limit` default NULL (unlimited), `points` default 1
 
-**Why this matters:** After a quiz, teachers need to analyze performance. Which questions were too hard? Which students are struggling? Export data for school records.
+**Why this matters:** Multiple-choice questions auto-grade, but short-answer questions need teacher review. The manual grading system lets teachers award partial/full credit.
 
-#### Step 23: Critical Path Testing ⏳
+#### Step 23: Critical Path Testing ✅
 
-- End-to-end test: teacher creates quiz → students join → take quiz → results
-- Multi-student concurrent scenarios (30+ students)
-- Crash recovery testing: kill server mid-quiz, verify all data recovered
-- Edge cases: student disconnects, reconnects, submits late
+**What we did:**
+- Created comprehensive test suite with Jest v30 (118 tests across 4 test suites)
+- Test covers: database operations, API routes, state management, crash recovery
+- Uses sql.js in-memory databases for fast isolated testing
+- Seed helpers: `createTestTeacher`, `createTestStudent`, `createTestQuiz`, `createTestSession`
+- Added `_setDatabaseForTest()` hook in db/index.js for test database injection
 
-#### Step 24: Build & Package Electron ⏳
+**Test Results:** All 118 tests passing across 4 suites.
 
-- Build optimized production bundles with Vite
-- Package with `electron-builder` into Windows installer (.exe)
-- Create portable version (no install needed)
-- Bundle server + client dist inside the Electron app
+```bash
+# Run tests
+cd packages/server && npm test
+```
+
+#### Step 24: Build & Package Electron App ✅
+
+**What we did:**
+- Generated app icons (256x256 icon.png + 32x32 tray-icon.png)
+- Fixed server path resolution for production: uses `process.resourcesPath` when packaged
+- Added `NEXTQUIZ_DATA_DIR` env var for writable data directory in production
+- Configured electron-builder with NSIS target (Windows installer)
+- Built renderer with Vite (772 modules, optimized production bundle)
+- Packaged as `NextQuiz Teacher Setup 1.0.0.exe` (72.86 MB NSIS installer)
+- Server src + node_modules bundled as extraResources
+
+**Build Output:**
+```
+packages/teacher-app/dist/
+├── win-unpacked/                    # Unpacked app (can run directly)
+│   ├── NextQuiz Teacher.exe         # Main executable (168 MB)
+│   └── resources/
+│       └── server/                  # Bundled server
+│           ├── src/                 # Server source
+│           ├── node_modules/        # Server dependencies
+│           └── package.json
+└── NextQuiz Teacher Setup 1.0.0.exe # NSIS installer (72.86 MB)
+```
+
+**Build Commands:**
+```bash
+# Build renderer + package Electron
+cd packages/teacher-app
+npm run build
+
+# Or build from root
+npm run build:teacher
+```
 
 #### Step 25: Documentation ⏳
 
@@ -1219,12 +1259,45 @@ Socket.io keeps a persistent connection and pushes updates instantly — the tea
 | **Student UI Complete** | Steps 12-16 | ✅ DONE    |
 | **Teacher Dashboard**   | Steps 17-18 | ✅ DONE    |
 | **Teacher Full UI**     | Steps 19-21 | ✅ DONE    |
-| **Results & Analytics** | Step 22     | ⏳ Pending |
-| **Production Ready**    | Steps 23-25 | ⏳ Pending |
+| **Results & Analytics** | Step 22     | ✅ DONE    |
+| **Testing**             | Step 23     | ✅ DONE    |
+| **Electron Packaged**   | Step 24     | ✅ DONE    |
+| **Documentation**       | Step 25     | ⏳ Pending |
 
 ---
 
-## 🧪 How to Test the Application
+## 📦 Using the Packaged Installer (Step 24)
+
+### Installation
+
+1. Navigate to `packages/teacher-app/dist/`
+2. Run **"NextQuiz Teacher Setup 1.0.0.exe"**
+3. Follow the NSIS installer wizard (choose install location, desktop shortcut, etc.)
+4. Launch **NextQuiz Teacher** from the desktop shortcut or Start Menu
+
+### First Launch
+
+1. The app opens and automatically starts the embedded server on port 3000
+2. Wait for the server status indicator to show **"Running"** (green)
+3. Do the **First-Time Teacher Setup** (create teacher account with setup key `nextquiz-setup-2026`)
+4. The Dashboard shows your LAN IP addresses — share these with students
+
+### Connecting Students
+
+1. Students connect from their devices (phones/tablets/laptops) on the **same LAN/Wi-Fi**
+2. Students open a browser and navigate to: `http://<TEACHER_IP>:3000`
+3. Students register/login, then enter the quiz session code to join
+
+### Running Without Installer (Portable)
+
+You can also run the app directly from the unpacked directory:
+```
+packages/teacher-app/dist/win-unpacked/NextQuiz Teacher.exe
+```
+
+---
+
+## 🧪 How to Test the Application (Dev Mode)
 
 ### 1. Start all services
 
@@ -1302,6 +1375,12 @@ NextQuiz/
     │   ├── 📄 package.json
     │   ├── 📂 data/          # Database files
     │   │   └── 📄 nextquiz.db
+    │   ├── 📂 tests/         # Jest test suites (Step 23)
+    │   │   ├── 📄 setup.js
+    │   │   ├── 📄 db.test.js
+    │   │   ├── 📄 auth.test.js
+    │   │   ├── 📄 quiz.test.js
+    │   │   └── 📄 state-manager.test.js
     │   └── 📂 src/
     │       ├── 📄 index.js           # Server entry point (Fastify + Socket.io)
     │       ├── 📂 db/
@@ -1321,11 +1400,14 @@ NextQuiz/
     │           ├── 📄 studentHandlers.js  # Student events (join, submit, etc.)
     │           └── 📄 teacherHandlers.js  # Teacher events (start, pause, kick, etc.)
     │
-    ├── 📂 teacher-app/       # Teacher Desktop App (100% Complete) ✅ ← NEW!
+    ├── 📂 teacher-app/       # Teacher Desktop App (Packaged) ✅
     │   ├── 📄 main.js             # Electron main process (382 lines)
     │   ├── 📄 preload.js          # Secure IPC bridge (68 lines)
     │   ├── 📄 package.json        # Electron + electron-builder config
-    │   ├── 📂 assets/             # App icons
+    │   ├── 📂 assets/             # App icons (icon.png + tray-icon.png)
+    │   ├── 📂 dist/               # Build output (Step 24)
+    │   │   ├── 📄 NextQuiz Teacher Setup 1.0.0.exe  # NSIS installer
+    │   │   └── 📂 win-unpacked/   # Portable app
     │   └── 📂 renderer/           # React UI (Vite)
     │       ├── 📄 index.html
     │       ├── 📄 package.json
@@ -1341,7 +1423,7 @@ NextQuiz/
     │           │   ├── 📄 Sessions.jsx    # Active/past sessions (161 lines)
     │           │   ├── 📄 LiveMonitor.jsx # Real-time monitoring (543 lines)
     │           │   ├── 📄 Students.jsx    # Student CRUD + bulk (805 lines)
-    │           │   └── 📄 Results.jsx     # Placeholder (Step 22)
+    │           │   └── 📄 Results.jsx     # Results & manual grading (Step 22)
     │           ├── 📂 components/
     │           │   ├── 📄 Layout.jsx       # Sidebar nav + content (61 lines)
     │           │   ├── 📄 QuestionForm.jsx # Question add/edit modal
@@ -1408,7 +1490,7 @@ NextQuiz/
 
 ## 🎯 Summary
 
-### What's Done (Steps 1-21):
+### What's Done (Steps 1-24):
 
 ✅ Complete backend server (Fastify + sql.js + crash recovery)  
 ✅ Crash-safe database with write-ahead logging  
@@ -1426,20 +1508,22 @@ NextQuiz/
 ✅ **Quiz editor (CRUD, drag-drop reorder, CSV/Excel import)**  
 ✅ **Live quiz monitor (real-time WebSocket, quiz controls, student tracking)**  
 ✅ **Student management (CRUD, bulk import, bulk delete, bulk password reset)**  
-✅ **Sessions list (active/past sessions, status badges)**
+✅ **Sessions list (active/past sessions, status badges)**  
+✅ **Results & Analytics with manual grading for short answers**  
+✅ **Critical path testing (118 tests, 4 test suites, all passing)**  
+✅ **Electron app packaged as Windows installer (72.86 MB)**
 
-### What's Remaining (Steps 22-25):
+### What's Remaining (Step 25):
 
-⏳ Results & Analytics page (Step 22 — currently placeholder)  
-⏳ Critical path testing (Step 23)  
-⏳ Build & package Electron installer (Step 24)  
 ⏳ Documentation & user guides (Step 25)
 
 ### Milestones:
 
 🎨 **Step 16 COMPLETE** — Students can take quizzes!  
 🖥️ **Step 21 COMPLETE** — Teacher has full control!  
-📊 **After Step 22** — Results analysis available  
+📊 **Step 22 COMPLETE** — Results with manual grading  
+🧪 **Step 23 COMPLETE** — 118 tests all passing  
+📦 **Step 24 COMPLETE** — Windows installer built (72.86 MB)  
 🚀 **After Step 25** — Production-ready for lab deployment
 
 ---

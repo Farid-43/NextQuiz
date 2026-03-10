@@ -1,19 +1,24 @@
 // packages/server/src/index.js
 // Main server entry point - Step 4 Complete
 
-const fastify = require("fastify")({ 
-  logger: {
-    level: 'info',
-    transport: {
-      target: 'pino-pretty',
-      options: {
-        translateTime: 'HH:MM:ss',
-        ignore: 'pid,hostname',
-      },
+// Use pino-pretty transport only if available (not bundled in production)
+let loggerConfig = { level: 'info' };
+try {
+  require.resolve('pino-pretty');
+  loggerConfig.transport = {
+    target: 'pino-pretty',
+    options: {
+      translateTime: 'HH:MM:ss',
+      ignore: 'pid,hostname',
     },
-  },
-});
+  };
+} catch (e) {
+  // pino-pretty not available in production, use default JSON logger
+}
+
+const fastify = require("fastify")({ logger: loggerConfig });
 const { Server } = require("socket.io");
+const fs = require("fs");
 const path = require("path");
 const { initDatabase, closeDatabase } = require("./db");
 const { runMigrations } = require("./db/migrations");
@@ -53,11 +58,13 @@ async function start() {
     });
 
     // Static files - Serve the built client app
-    await fastify.register(require("@fastify/static"), {
-      root: path.join(__dirname, "../../client/dist"),
-      prefix: "/",
-      decorateReply: false,
-    });
+    const clientDistPath = path.join(__dirname, "../../client/dist");
+    if (fs.existsSync(clientDistPath)) {
+      await fastify.register(require("@fastify/static"), {
+        root: clientDistPath,
+        prefix: "/",
+      });
+    }
 
     // ============================================
     // INITIALIZE DATABASE

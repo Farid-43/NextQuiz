@@ -36,5 +36,11 @@
     "education"
   ],
   "author": "NextQuiz Team",
-  "license": "MIT"
+  "license": "MIT",
+  "optionalDependencies": {
+    "7zip-bin": "^5.2.0"
+  },
+  "dependencies": {
+    "app-builder-bin": "^4.2.0"
+  }
 }
