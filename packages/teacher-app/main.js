@@ -19,6 +19,10 @@ let serverProcess = null;
 let serverReady = false;
 let serverPort = 3000;
 
+const DEV_RENDERER_URL = 'http://localhost:5174';
+const DEV_RENDERER_RETRY_DELAY_MS = 600;
+const DEV_RENDERER_MAX_RETRIES = 40;
+
 // ============================================
 // WINDOW MANAGEMENT
 // ============================================
@@ -42,8 +46,101 @@ function createWindow() {
 
   // Load the renderer
   if (process.env.NODE_ENV === 'development') {
-    // In dev mode, load from teacher renderer Vite dev server
-    mainWindow.loadURL('http://localhost:5174');
+    // In dev mode, load from teacher renderer Vite dev server.
+    // Vite may start after Electron, so retry on connection errors.
+    let retryCount = 0;
+    let retryTimer = null;
+    let watchdogInterval = null;
+
+    const clearRetryTimer = () => {
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+    };
+
+    const clearWatchdog = () => {
+      if (watchdogInterval) {
+        clearInterval(watchdogInterval);
+        watchdogInterval = null;
+      }
+    };
+
+    const tryLoadRenderer = () => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      console.log(`Loading teacher renderer: ${DEV_RENDERER_URL} (attempt ${retryCount + 1})`);
+      mainWindow.loadURL(DEV_RENDERER_URL).catch((err) => {
+        console.warn(`Renderer load attempt failed: ${err.message}`);
+      });
+    };
+
+    const scheduleRetry = (reason) => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      if (retryCount >= DEV_RENDERER_MAX_RETRIES) {
+        console.error(`Renderer failed to load after ${DEV_RENDERER_MAX_RETRIES} attempts (${reason}).`);
+        return;
+      }
+      retryCount += 1;
+      clearRetryTimer();
+      retryTimer = setTimeout(() => {
+        tryLoadRenderer();
+      }, DEV_RENDERER_RETRY_DELAY_MS);
+    };
+
+    mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+      if (!isMainFrame) return;
+      if (!validatedURL || !validatedURL.startsWith(DEV_RENDERER_URL)) return;
+
+      // Only retry for startup/network race errors.
+      const retryableCodes = new Set([-102, -105, -106]); // refused, name not resolved, internet disconnected
+      if (retryableCodes.has(errorCode)) {
+        console.warn(`Renderer not ready yet (${errorDescription}), retrying...`);
+        scheduleRetry(errorDescription);
+      }
+    });
+
+    mainWindow.webContents.on('did-finish-load', () => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+
+      const currentUrl = mainWindow.webContents.getURL() || '';
+      if (currentUrl.startsWith(DEV_RENDERER_URL)) {
+        // Renderer is actually available now.
+        clearRetryTimer();
+        clearWatchdog();
+        retryCount = 0;
+        return;
+      }
+
+      // Electron may finish-load an internal error page (chrome-error://...) after
+      // connection failures; keep retrying in that case.
+      if (currentUrl.startsWith('chrome-error://')) {
+        scheduleRetry('renderer still unavailable');
+      }
+    });
+
+    mainWindow.on('closed', () => {
+      clearRetryTimer();
+      clearWatchdog();
+    });
+
+    tryLoadRenderer();
+
+    // Safety net: keep probing renderer URL until it loads.
+    watchdogInterval = setInterval(() => {
+      if (!mainWindow || mainWindow.isDestroyed()) {
+        clearWatchdog();
+        return;
+      }
+
+      const currentUrl = mainWindow.webContents.getURL() || '';
+      if (currentUrl.startsWith(DEV_RENDERER_URL)) {
+        clearWatchdog();
+        return;
+      }
+
+      tryLoadRenderer();
+    }, 1000);
+
     mainWindow.webContents.openDevTools();
   } else {
     // In production, load built renderer

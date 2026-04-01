@@ -144,6 +144,35 @@ function runMigrations() {
     // Column already exists — ignore
   }
 
+  // ============================================
+  // IMAGE SUPPORT COLUMNS (Phase A: Image Questions)
+  // Added: 2026-04-06
+  // ============================================
+  const imageColumns = [
+    { name: 'image_path', sql: "ALTER TABLE questions ADD COLUMN image_path TEXT DEFAULT NULL" },
+    { name: 'image_alt', sql: "ALTER TABLE questions ADD COLUMN image_alt TEXT DEFAULT NULL" },
+    { name: 'image_mime', sql: "ALTER TABLE questions ADD COLUMN image_mime TEXT DEFAULT NULL" },
+    { name: 'image_size', sql: "ALTER TABLE questions ADD COLUMN image_size INTEGER DEFAULT NULL" },
+    { name: 'image_width', sql: "ALTER TABLE questions ADD COLUMN image_width INTEGER DEFAULT NULL" },
+    { name: 'image_height', sql: "ALTER TABLE questions ADD COLUMN image_height INTEGER DEFAULT NULL" },
+    { name: 'image_hash', sql: "ALTER TABLE questions ADD COLUMN image_hash TEXT DEFAULT NULL" },
+  ];
+
+  for (const col of imageColumns) {
+    try {
+      db.run(col.sql);
+    } catch (e) {
+      // Column already exists — ignore (this is expected on subsequent runs)
+    }
+  }
+
+  // Index for orphan cleanup queries
+  try {
+    db.run("CREATE INDEX IF NOT EXISTS idx_questions_image_path ON questions(image_path)");
+  } catch (e) {
+    // Index may already exist
+  }
+
   // Save all changes
   saveDatabase();
 

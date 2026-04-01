@@ -23,10 +23,13 @@ const path = require("path");
 const { initDatabase, closeDatabase } = require("./db");
 const { runMigrations } = require("./db/migrations");
 const { recoverFromCrash, getRecoveryStats } = require("./db/recovery");
+const { ensureUploadsDir, getUploadsDir } = require("./db/paths");
+const { startOrphanCleanupJob } = require("./services/image-cleanup");
 const os = require("os");
 
 // Store io instance for use in routes
 let io = null;
+let orphanCleanupJob = null;
 
 /**
  * Get the Socket.io instance
@@ -57,6 +60,24 @@ async function start() {
       },
     });
 
+    // ============================================
+    // SETUP UPLOADS DIRECTORY (Phase A: Image Questions)
+    // ============================================
+    const uploadsDir = ensureUploadsDir();
+    
+    // Static files - Serve question images
+    // Register with decorateReply: false to avoid conflicts with main static route
+    await fastify.register(require("@fastify/static"), {
+      root: uploadsDir,
+      prefix: "/media/questions/",
+      decorateReply: false,
+      // Cache headers for images (1 hour)
+      setHeaders: (res) => {
+        res.setHeader('Cache-Control', 'public, max-age=3600');
+      },
+    });
+    console.log(`📷 Media route: /media/questions/ → ${uploadsDir}`);
+
     // Static files - Serve the built client app
     const clientDistPath = path.join(__dirname, "../../client/dist");
     if (fs.existsSync(clientDistPath)) {
@@ -72,6 +93,11 @@ async function start() {
     console.log("\n📦 Initializing database...");
     await initDatabase();
     runMigrations();
+
+    // ============================================
+    // START IMAGE ORPHAN CLEANUP JOB (Phase G)
+    // ============================================
+    orphanCleanupJob = startOrphanCleanupJob();
 
     // ============================================
     // CRASH RECOVERY
@@ -131,6 +157,9 @@ async function start() {
     
     // Question management routes (Step 7)
     fastify.register(require('./routes/questions'), { prefix: '/api/quiz' });
+    
+    // Media upload routes (Phase B: Image Questions)
+    fastify.register(require('./routes/media'), { prefix: '/api/quiz/media' });
     
     // Student management routes (Step 21)
     fastify.register(require('./routes/students'), { prefix: '/api/students' });
@@ -224,6 +253,13 @@ async function shutdown(signal) {
   console.log(`\n🛑 Received ${signal}, shutting down gracefully...`);
 
   try {
+    // Stop image cleanup interval
+    if (orphanCleanupJob) {
+      console.log("  → Stopping image cleanup job...");
+      orphanCleanupJob.stop();
+      orphanCleanupJob = null;
+    }
+
     // Close Socket.io connections
     if (io) {
       console.log("  → Closing Socket.io connections...");

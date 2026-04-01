@@ -42,6 +42,13 @@ const SCHEMA = `
     time_limit INTEGER DEFAULT NULL,
     points INTEGER DEFAULT 1,
     order_index INTEGER DEFAULT 0,
+    image_path TEXT DEFAULT NULL,
+    image_alt TEXT DEFAULT NULL,
+    image_mime TEXT DEFAULT NULL,
+    image_size INTEGER DEFAULT NULL,
+    image_width INTEGER DEFAULT NULL,
+    image_height INTEGER DEFAULT NULL,
+    image_hash TEXT DEFAULT NULL,
     created_at INTEGER DEFAULT (strftime('%s','now') * 1000),
     FOREIGN KEY (quiz_id) REFERENCES quizzes(id) ON DELETE CASCADE
   );
@@ -87,6 +94,7 @@ const SCHEMA = `
   );
 
   CREATE INDEX IF NOT EXISTS idx_questions_quiz ON questions(quiz_id);
+  CREATE INDEX IF NOT EXISTS idx_questions_image_path ON questions(image_path);
   CREATE INDEX IF NOT EXISTS idx_student_states_session ON student_states(session_id);
   CREATE INDEX IF NOT EXISTS idx_event_log_unprocessed ON event_log(processed, created_at);
   CREATE INDEX IF NOT EXISTS idx_session_code ON quiz_sessions(session_code);
