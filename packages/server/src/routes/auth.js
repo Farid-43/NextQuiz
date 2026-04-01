@@ -25,7 +25,13 @@ function cleanupExpiredSessions() {
 }
 
 // Run cleanup every hour
-setInterval(cleanupExpiredSessions, 60 * 60 * 1000);
+const sessionCleanupInterval = setInterval(
+  cleanupExpiredSessions,
+  60 * 60 * 1000
+);
+if (typeof sessionCleanupInterval.unref === "function") {
+  sessionCleanupInterval.unref();
+}
 
 /**
  * Validate email format
