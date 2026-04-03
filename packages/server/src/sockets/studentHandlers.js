@@ -53,7 +53,9 @@ function studentHandlers(io, socket) {
       const questions = [];
       for (const qId of state.question_order) {
         const question = get(
-          "SELECT id, type, question_text, options, time_limit, points FROM questions WHERE id = ?",
+          `SELECT id, type, question_text, options, time_limit, points,
+                  image_path, image_alt, image_width, image_height
+           FROM questions WHERE id = ?`,
           [qId]
         );
         if (question) {
@@ -64,6 +66,14 @@ function studentHandlers(io, socket) {
             options: JSON.parse(question.options || "[]"),
             time_limit: question.time_limit,
             points: question.points,
+            // Image fields (Phase C)
+            image_path: question.image_path || null,
+            image_alt: question.image_alt || null,
+            image_width: question.image_width || null,
+            image_height: question.image_height || null,
+            image_url: question.image_path 
+              ? `/media/questions/${question.image_path}` 
+              : null,
           });
         }
       }
@@ -185,11 +195,16 @@ function studentHandlers(io, socket) {
       if (questionIndex === undefined || questionIndex === null) {
         return callback?.({ success: false, error: "Question index is required" });
       }
+
+      const parsedIndex = Number(questionIndex);
+      if (!Number.isInteger(parsedIndex)) {
+        return callback?.({ success: false, error: "Question index must be an integer" });
+      }
       
       const result = stateManager.navigateQuestion(
         socket.sessionId,
         user.id,
-        questionIndex
+        parsedIndex
       );
       
       callback?.({
@@ -298,7 +313,9 @@ function studentHandlers(io, socket) {
       }
       
       const question = get(
-        "SELECT id, type, question_text, options, time_limit, points FROM questions WHERE id = ?",
+        `SELECT id, type, question_text, options, time_limit, points,
+                image_path, image_alt, image_width, image_height
+         FROM questions WHERE id = ?`,
         [questionId]
       );
       
@@ -309,8 +326,20 @@ function studentHandlers(io, socket) {
       callback?.({
         success: true,
         question: {
-          ...question,
+          id: question.id,
+          type: question.type,
+          question_text: question.question_text,
           options: JSON.parse(question.options || "[]"),
+          time_limit: question.time_limit,
+          points: question.points,
+          // Image fields (Phase C)
+          image_path: question.image_path || null,
+          image_alt: question.image_alt || null,
+          image_width: question.image_width || null,
+          image_height: question.image_height || null,
+          image_url: question.image_path 
+            ? `/media/questions/${question.image_path}` 
+            : null,
         },
         answered: state.answers[questionId] || null,
       });

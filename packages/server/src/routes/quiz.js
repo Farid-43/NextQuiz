@@ -140,7 +140,8 @@ async function quizRoutes(fastify, options) {
 
     // Get questions
     const questions = all(
-      `SELECT id, type, question_text, options, correct_answer, time_limit, points, order_index
+      `SELECT id, type, question_text, options, correct_answer, time_limit, points, order_index,
+              image_path, image_alt, image_mime, image_size, image_width, image_height, image_hash
        FROM questions
        WHERE quiz_id = ?
        ORDER BY order_index ASC`,
@@ -151,6 +152,14 @@ async function quizRoutes(fastify, options) {
     const parsedQuestions = questions.map((q) => ({
       ...q,
       options: JSON.parse(q.options || "[]"),
+      image_path: q.image_path || null,
+      image_alt: q.image_alt || null,
+      image_mime: q.image_mime || null,
+      image_size: q.image_size || null,
+      image_width: q.image_width || null,
+      image_height: q.image_height || null,
+      image_hash: q.image_hash || null,
+      image_url: q.image_path ? `/media/questions/${q.image_path}` : null,
     }));
 
     return {
@@ -678,7 +687,8 @@ async function quizRoutes(fastify, options) {
 
     // Get questions for this quiz
     const questions = all(
-      `SELECT id, type, question_text, correct_answer, points, order_index, options
+      `SELECT id, type, question_text, correct_answer, points, order_index, options,
+              image_path, image_alt, image_width, image_height
        FROM questions WHERE quiz_id = ? ORDER BY order_index ASC`,
       [session.quiz_id]
     );
@@ -737,6 +747,11 @@ async function quizRoutes(fastify, options) {
           question_id: q.id,
           type: q.type,
           question_text: q.question_text,
+          image_path: q.image_path || null,
+          image_alt: q.image_alt || null,
+          image_width: q.image_width || null,
+          image_height: q.image_height || null,
+          image_url: q.image_path ? `/media/questions/${q.image_path}` : null,
           student_answer: studentAnswer?.answer ?? null,
           correct_answer: q.correct_answer,
           correct: isCorrect,
@@ -790,6 +805,11 @@ async function quizRoutes(fastify, options) {
         id: q.id,
         type: q.type,
         question_text: q.question_text,
+        image_path: q.image_path || null,
+        image_alt: q.image_alt || null,
+        image_width: q.image_width || null,
+        image_height: q.image_height || null,
+        image_url: q.image_path ? `/media/questions/${q.image_path}` : null,
         correct_answer: q.correct_answer,
         points: q.points,
         total_answered: totalAnswered,

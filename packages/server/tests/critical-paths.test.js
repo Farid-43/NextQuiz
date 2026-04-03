@@ -207,8 +207,8 @@ describe("Test 2: Question Order Consistency (Seeded Random)", () => {
     stateManager.submitAnswer(session.sessionId, student.id, originalOrder[0], "A");
     stateManager.submitAnswer(session.sessionId, student.id, originalOrder[1], "B");
 
-    // Navigate around
-    stateManager.navigateQuestion(session.sessionId, student.id, 4);
+    // Sequential navigation only
+    stateManager.navigateQuestion(session.sessionId, student.id, 1);
     stateManager.navigateQuestion(session.sessionId, student.id, 2);
 
     // Order unchanged
@@ -309,8 +309,10 @@ describe("Test 3: Event Logging (Write-Ahead Log)", () => {
   });
 
   it("should log navigation events", () => {
-    stateManager.createStudentState(session.sessionId, student.id);
-    stateManager.navigateQuestion(session.sessionId, student.id, 3);
+    const state = stateManager.createStudentState(session.sessionId, student.id);
+    const firstQuestionId = state.question_order[0];
+    stateManager.submitAnswer(session.sessionId, student.id, firstQuestionId, "A");
+    stateManager.navigateQuestion(session.sessionId, student.id, 1);
 
     const event = dbModule.get(
       `SELECT * FROM event_log WHERE session_id = ? AND event_type = 'QUESTION_NAVIGATED'`,
@@ -320,7 +322,7 @@ describe("Test 3: Event Logging (Write-Ahead Log)", () => {
     expect(event).toBeTruthy();
     const payload = JSON.parse(event.payload);
     expect(payload.fromIndex).toBe(0);
-    expect(payload.toIndex).toBe(3);
+    expect(payload.toIndex).toBe(1);
   });
 
   it("should log quiz finish events with score", () => {
@@ -676,15 +678,47 @@ describe("Test 7: Question Navigation", () => {
     expect(state.current_index).toBe(0);
   });
 
-  it("should navigate forward and backward", () => {
-    const r1 = stateManager.navigateQuestion(session.sessionId, student.id, 3);
-    expect(r1.current_index).toBe(3);
+  it("should allow only next question after current answer", () => {
+    const state = stateManager.getStudentState(session.sessionId, student.id);
+    const firstQuestionId = state.question_order[0];
 
-    const r2 = stateManager.navigateQuestion(session.sessionId, student.id, 1);
-    expect(r2.current_index).toBe(1);
+    stateManager.submitAnswer(session.sessionId, student.id, firstQuestionId, "A");
+
+    const r1 = stateManager.navigateQuestion(session.sessionId, student.id, 1);
+    expect(r1.current_index).toBe(1);
+  });
+
+  it("should reject navigation when current question is unanswered", () => {
+    expect(() => {
+      stateManager.navigateQuestion(session.sessionId, student.id, 1);
+    }).toThrow("Answer current question before moving next");
+  });
+
+  it("should reject backward or jump navigation", () => {
+    const state = stateManager.getStudentState(session.sessionId, student.id);
+    const firstQuestionId = state.question_order[0];
+    const secondQuestionId = state.question_order[1];
+
+    stateManager.submitAnswer(session.sessionId, student.id, firstQuestionId, "A");
+    stateManager.navigateQuestion(session.sessionId, student.id, 1);
+
+    // Backward movement is blocked
+    expect(() => {
+      stateManager.navigateQuestion(session.sessionId, student.id, 0);
+    }).toThrow("Manual question switching is disabled");
+
+    // Jump movement is blocked
+    stateManager.submitAnswer(session.sessionId, student.id, secondQuestionId, "B");
+    expect(() => {
+      stateManager.navigateQuestion(session.sessionId, student.id, 3);
+    }).toThrow("Manual question switching is disabled");
   });
 
   it("should reject invalid indices", () => {
+    const state = stateManager.getStudentState(session.sessionId, student.id);
+    const firstQuestionId = state.question_order[0];
+    stateManager.submitAnswer(session.sessionId, student.id, firstQuestionId, "A");
+
     expect(() => {
       stateManager.navigateQuestion(session.sessionId, student.id, -1);
     }).toThrow("Invalid question index");
@@ -695,8 +729,12 @@ describe("Test 7: Question Navigation", () => {
   });
 
   it("should track last_activity on navigation", () => {
+    const state = stateManager.getStudentState(session.sessionId, student.id);
+    const firstQuestionId = state.question_order[0];
+    stateManager.submitAnswer(session.sessionId, student.id, firstQuestionId, "A");
+
     const before = Date.now();
-    const result = stateManager.navigateQuestion(session.sessionId, student.id, 2);
+    const result = stateManager.navigateQuestion(session.sessionId, student.id, 1);
     expect(result.last_activity).toBeGreaterThanOrEqual(before);
   });
 });
