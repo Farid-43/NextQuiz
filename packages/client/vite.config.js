@@ -21,6 +21,11 @@ export default defineConfig({
         target: 'http://localhost:3000',
         ws: true,
       },
+      // Proxy image media during development
+      '/media': {
+        target: 'http://localhost:3000',
+        changeOrigin: true,
+      },
     },
   },
 });
