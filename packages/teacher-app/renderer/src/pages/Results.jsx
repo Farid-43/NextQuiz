@@ -12,6 +12,58 @@ import {
 import api from '../services/api';
 
 const CHART_COLORS = ['#ff4444', '#ff8c00', '#ffab00', '#4cc9f0', '#00c853'];
+const SERVER_BASE_URL = 'http://localhost:3000';
+
+function toAbsoluteImageUrl(pathOrUrl) {
+  if (!pathOrUrl || typeof pathOrUrl !== 'string') return null;
+  if (pathOrUrl.startsWith('http://') || pathOrUrl.startsWith('https://')) {
+    return pathOrUrl;
+  }
+  if (pathOrUrl.startsWith('/')) {
+    return `${SERVER_BASE_URL}${pathOrUrl}`;
+  }
+  return `${SERVER_BASE_URL}/media/questions/${pathOrUrl}`;
+}
+
+function ReviewImage({ src, alt }) {
+  const [hasError, setHasError] = useState(false);
+
+  if (!src) return null;
+
+  if (hasError) {
+    return (
+      <div style={{
+        marginTop: 6,
+        padding: '8px 10px',
+        borderRadius: 8,
+        background: 'rgba(255, 171, 0, 0.1)',
+        border: '1px solid rgba(255, 171, 0, 0.3)',
+        color: '#ffd54f',
+        fontSize: '0.8em',
+      }}>
+        Image unavailable for this question.
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={alt || 'Question image'}
+      loading="lazy"
+      style={{
+        marginTop: 8,
+        maxWidth: '100%',
+        maxHeight: 180,
+        borderRadius: 8,
+        border: '1px solid var(--border)',
+        background: '#000',
+        objectFit: 'contain',
+      }}
+      onError={() => setHasError(true)}
+    />
+  );
+}
 
 export default function Results() {
   const [sessions, setSessions] = useState([]);
@@ -410,6 +462,14 @@ function StudentRow({ student, rank, expanded, onToggle, onGrade, formatTime }) 
               {student.answers.map((a, i) => {
                 const isShortAnswer = a.type === 'short_answer';
                 const needsReview = a.needs_review;
+                const imageUrl = toAbsoluteImageUrl(a.image_url || a.image_path);
+                const imageAlt = a.image_alt || a.question_text || `Question ${i + 1} image`;
+                const studentAnswerText = a.student_answer == null || a.student_answer === ''
+                  ? 'No answer'
+                  : String(a.student_answer);
+                const correctAnswerText = a.correct_answer == null || a.correct_answer === ''
+                  ? 'No correct answer set'
+                  : String(a.correct_answer);
 
                 // Short answer: show answer text + grade buttons
                 if (isShortAnswer && (needsReview || a.manually_graded || a.student_answer)) {
@@ -430,9 +490,31 @@ function StudentRow({ student, rank, expanded, onToggle, onGrade, formatTime }) 
                               {a.question_text}
                             </div>
                           )}
-                          <div style={{ fontWeight: 500, marginTop: 4 }}>
-                            Student answer: &ldquo;{a.student_answer || 'No answer'}&rdquo;
+                          {imageUrl && (
+                            <ReviewImage src={imageUrl} alt={imageAlt} />
+                          )}
+                          <div style={{ marginTop: 4 }}>
+                            <div style={{ fontWeight: 500 }}>Student answer:</div>
+                            <div style={{
+                              whiteSpace: 'pre-wrap',
+                              wordBreak: 'break-word',
+                              fontWeight: 500,
+                            }}>
+                              {studentAnswerText}
+                            </div>
                           </div>
+                          {a.correct_answer != null && String(a.correct_answer).trim() !== '' && (
+                            <div style={{ marginTop: 2, fontSize: '0.86em', color: '#d9e6ff' }}>
+                              <div>Teacher expected answer:</div>
+                              <div style={{
+                                whiteSpace: 'pre-wrap',
+                                wordBreak: 'break-word',
+                                fontWeight: 600,
+                              }}>
+                                {String(a.correct_answer)}
+                              </div>
+                            </div>
+                          )}
                           {a.manually_graded && (
                             <span style={{ fontSize: '0.75em', color: '#888' }}>Manually graded</span>
                           )}
@@ -470,19 +552,45 @@ function StudentRow({ student, rank, expanded, onToggle, onGrade, formatTime }) 
                   );
                 }
 
-                // Regular question: simple badge
+                // Regular question: include content and answer details for review
                 return (
                   <div key={i} style={{
-                    display: 'inline-block',
-                    padding: '6px 12px',
-                    borderRadius: 6,
-                    fontSize: '0.85em',
-                    fontWeight: 500,
+                    padding: '8px 12px',
+                    borderRadius: 8,
                     background: a.correct ? 'rgba(0,200,83,0.15)' : 'rgba(255,68,68,0.15)',
-                    color: a.correct ? '#66ff99' : '#ff6b6b',
                     border: `1px solid ${a.correct ? 'rgba(0,200,83,0.3)' : 'rgba(255,68,68,0.3)'}`,
                   }}>
-                    Q{i + 1}: {a.correct ? '✓' : '✗'}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+                      <div style={{ flex: 1 }}>
+                        <span style={{ fontSize: '0.78em', color: '#888' }}>Q{i + 1}:</span>
+                        {a.question_text && (
+                          <div style={{ fontSize: '0.9em', color: '#ddd', marginTop: 2 }}>
+                            {a.question_text}
+                          </div>
+                        )}
+                        {imageUrl && (
+                          <ReviewImage src={imageUrl} alt={imageAlt} />
+                        )}
+                        <div style={{ marginTop: 6, fontSize: '0.86em' }}>
+                          Student answer: <strong>{studentAnswerText}</strong>
+                        </div>
+                        {!a.correct && (
+                          <div style={{ marginTop: 2, fontSize: '0.86em', color: '#ffd2d2' }}>
+                            Correct answer: <strong>{correctAnswerText}</strong>
+                          </div>
+                        )}
+                      </div>
+                      <span style={{
+                        padding: '4px 10px',
+                        borderRadius: 12,
+                        fontSize: '0.8em',
+                        fontWeight: 600,
+                        color: a.correct ? '#66ff99' : '#ff6b6b',
+                        whiteSpace: 'nowrap',
+                      }}>
+                        {a.correct ? `✓ ${a.points_earned ?? a.max_points}pt` : `✗ ${a.points_earned ?? 0}pt`}
+                      </span>
+                    </div>
                   </div>
                 );
               })}
