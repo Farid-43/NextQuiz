@@ -17,6 +17,38 @@ import useQuizStore from '../stores/quizStore.js';
 
 let socket = null;
 let pingInterval = null;
+const pendingAnswerSubmissions = new Set();
+
+function trackPendingAnswerSubmission(taskPromise) {
+  pendingAnswerSubmissions.add(taskPromise);
+  return taskPromise.finally(() => {
+    pendingAnswerSubmissions.delete(taskPromise);
+  });
+}
+
+export async function flushPendingAnswerSubmissions(timeoutMs = 4000) {
+  const start = Date.now();
+
+  while (pendingAnswerSubmissions.size > 0) {
+    const elapsed = Date.now() - start;
+    const remaining = timeoutMs - elapsed;
+
+    if (remaining <= 0) {
+      break;
+    }
+
+    const snapshot = Array.from(pendingAnswerSubmissions);
+    await Promise.race([
+      Promise.allSettled(snapshot),
+      new Promise((resolve) => setTimeout(resolve, remaining)),
+    ]);
+  }
+
+  return {
+    flushed: pendingAnswerSubmissions.size === 0,
+    pendingCount: pendingAnswerSubmissions.size,
+  };
+}
 
 // ============================================
 // Socket Initialization
@@ -414,48 +446,94 @@ export async function joinSession(sessionCode) {
  * @returns {Promise} Submit result
  */
 export async function submitAnswer(questionId, answer) {
-  const quizStore = useQuizStore.getState();
-  const isConnected = useConnectionStore.getState().isConnected;
+  const submissionTask = (async () => {
+    const quizStore = useQuizStore.getState();
+    const isConnected = useConnectionStore.getState().isConnected;
+    const now = Date.now();
 
-  // Always save locally first (crash protection)
-  await quizStore.submitAnswer(questionId, answer, isConnected);
+    // Always save locally first (crash protection)
+    await quizStore.submitAnswer(questionId, answer, isConnected);
 
-  // Try to send to server
-  if (isConnected && socket?.connected) {
-    return new Promise((resolve, reject) => {
-      socket.emit('student:submit-answer', { questionId, answer }, (response) => {
-        if (response?.success) {
-          quizStore.markAnswerSynced(questionId);
-          resolve(response);
-        } else {
-          // Still saved locally, just not synced
-          console.warn('Answer saved locally but not synced:', response?.error);
-          resolve({ success: true, queued: true });
-        }
+    // Try to send to server
+    if (isConnected && socket?.connected) {
+      return new Promise((resolve) => {
+        socket.emit('student:submit-answer', { questionId, answer }, async (response) => {
+          if (response?.success) {
+            quizStore.markAnswerSynced(questionId);
+            resolve(response);
+          } else {
+            // Preserve intent by queueing for retry when this send fails.
+            await queueAction('student:submit-answer', {
+              questionId,
+              answer,
+              timestamp: now,
+            });
+            console.warn('Answer send failed; queued for retry:', response?.error);
+            resolve({ success: true, queued: true });
+          }
+        });
       });
-    });
-  } else {
-    // Queued for later sync
+    }
+
+    // Already queued by quizStore when offline.
+    // If connection store says online but socket is unavailable, queue explicitly.
+    if (isConnected) {
+      await queueAction('student:submit-answer', {
+        questionId,
+        answer,
+        timestamp: now,
+      });
+    }
+
     return { success: true, queued: true };
-  }
+  })();
+
+  return trackPendingAnswerSubmission(submissionTask);
 }
 
 /**
- * Navigate to a specific question
+ * Navigate to the next question only (sequential, answer-required)
  * @param {number} questionIndex - Zero-based question index
  */
 export async function navigateToQuestion(questionIndex) {
   const quizStore = useQuizStore.getState();
-  await quizStore.goToQuestion(questionIndex);
+  const targetIndex = Number(questionIndex);
+  const { currentIndex, questions, answers } = quizStore;
 
-  // Notify server (non-critical, don't queue)
-  if (socket?.connected) {
-    socket.emit('student:navigate', { questionIndex }, (response) => {
-      if (!response?.success) {
-        console.warn('Navigation not synced:', response?.error);
-      }
-    });
+  if (!Number.isInteger(targetIndex)) {
+    throw new Error('Invalid question index');
   }
+
+  if (targetIndex !== currentIndex + 1) {
+    throw new Error('Manual question switching is disabled');
+  }
+
+  if (targetIndex < 0 || targetIndex >= questions.length) {
+    throw new Error('Invalid question index');
+  }
+
+  const currentQuestionId = questions[currentIndex]?.id;
+  if (!currentQuestionId || !answers[currentQuestionId]) {
+    throw new Error('Answer current question before moving next');
+  }
+
+  if (socket?.connected) {
+    await new Promise((resolve, reject) => {
+      socket.emit('student:navigate', { questionIndex: targetIndex }, (response) => {
+        if (response?.success) {
+          resolve(response);
+          return;
+        }
+
+        reject(new Error(response?.error || 'Failed to navigate'));
+      });
+    });
+  } else {
+    await queueAction('navigate', { questionIndex: targetIndex });
+  }
+
+  await quizStore.goToQuestion(targetIndex);
+  return { success: true };
 }
 
 /**
@@ -463,6 +541,12 @@ export async function navigateToQuestion(questionIndex) {
  * @returns {Promise} Results from server
  */
 export async function finishQuiz() {
+  // Prevent last-answer loss by waiting for in-flight submissions (e.g., textarea blur save).
+  const flushResult = await flushPendingAnswerSubmissions();
+  if (!flushResult.flushed) {
+    throw new Error('Still saving your latest answer. Please try Finish again.');
+  }
+
   if (!socket?.connected) {
     throw new Error('Must be connected to finish quiz');
   }
@@ -603,6 +687,7 @@ export default {
   submitAnswer,
   navigateToQuestion,
   finishQuiz,
+  flushPendingAnswerSubmissions,
   syncState,
   syncPendingActions,
 };

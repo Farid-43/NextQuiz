@@ -200,10 +200,41 @@
   color: #333;
 }
 
+.results-question-image-wrap {
+  margin: 0 0 0.75rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #f8fafc;
+}
+
+.results-question-image {
+  display: block;
+  width: 100%;
+  max-height: min(36vh, 260px);
+  object-fit: contain;
+  background: #fff;
+}
+
+.results-question-image-fallback {
+  margin: 0 0 0.75rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 8px;
+  border: 1px dashed #fdba74;
+  background: #fff7ed;
+  color: #9a3412;
+  font-size: 0.82rem;
+}
+
 .answer-details p {
   margin: 0.25rem 0;
   font-size: 0.9rem;
   color: #666;
+}
+
+.answer-multiline {
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .correct-answer {
@@ -257,6 +288,10 @@
   .score-circle {
     width: 120px;
     height: 120px;
+  }
+
+  .results-question-image {
+    max-height: 32vh;
   }
 
   .score-value {
