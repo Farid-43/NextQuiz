@@ -31,3 +31,8 @@ coverage/
 # Misc
 *.swp
 *.swo
+
+deploy.md
+http.md
+update.md
+SYSTEM_DESIGN.md

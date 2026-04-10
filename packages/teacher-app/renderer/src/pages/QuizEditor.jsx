@@ -368,7 +368,11 @@ export default function QuizEditor() {
 
                             <div className="question-info">
                               <div className="question-text-preview">
-                                {question.question_text}
+                                {question.question_text?.trim()
+                                  ? question.question_text
+                                  : (question.image_path || question.image_url)
+                                    ? '[Image-only question]'
+                                    : '(No question text)'}
                               </div>
                               <div className="question-meta">
                                 <span className="type-badge">
@@ -377,6 +381,9 @@ export default function QuizEditor() {
                                 <span>{question.points || 1} pts</span>
                                 {question.time_limit && (
                                   <span>⏱ {question.time_limit}s</span>
+                                )}
+                                {(question.image_path || question.image_url) && (
+                                  <span>🖼 Image</span>
                                 )}
                                 {question.type === 'multiple_choice' && (
                                   <span>

@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import api from '../services/api';
 
 const QUESTION_TYPES = [
   { value: 'multiple_choice', label: 'Multiple Choice', icon: '🔤' },
@@ -18,8 +19,48 @@ const TF_OPTIONS = [
   { label: 'B', text: 'False' },
 ];
 
+const SERVER_BASE_URL = 'http://localhost:3000';
+const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+
+function toAbsoluteImageUrl(pathOrUrl) {
+  if (!pathOrUrl) return null;
+  if (pathOrUrl.startsWith('http://') || pathOrUrl.startsWith('https://')) {
+    return pathOrUrl;
+  }
+  if (pathOrUrl.startsWith('/')) {
+    return `${SERVER_BASE_URL}${pathOrUrl}`;
+  }
+  return `${SERVER_BASE_URL}/media/questions/${pathOrUrl}`;
+}
+
+function extractImagePath(question) {
+  if (question?.image_path) return question.image_path;
+  if (!question?.image_url) return null;
+  const cleanUrl = question.image_url.split('?')[0];
+  const segments = cleanUrl.split('/').filter(Boolean);
+  return segments.length > 0 ? segments[segments.length - 1] : null;
+}
+
+function normalizeExistingImage(question) {
+  const imagePath = extractImagePath(question);
+  if (!imagePath) return null;
+
+  return {
+    image_path: imagePath,
+    image_alt: question.image_alt || null,
+    image_mime: question.image_mime || null,
+    image_size: question.image_size || null,
+    image_width: question.image_width || null,
+    image_height: question.image_height || null,
+    image_hash: question.image_hash || null,
+    url: toAbsoluteImageUrl(question.image_url || imagePath),
+  };
+}
+
 export default function QuestionForm({ question, onSave, onClose }) {
   const isEditing = !!question;
+  const fileInputRef = useRef(null);
 
   const [type, setType] = useState('multiple_choice');
   const [questionText, setQuestionText] = useState('');
@@ -30,6 +71,14 @@ export default function QuestionForm({ question, onSave, onClose }) {
   const [points, setPoints] = useState(1);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
+  const [dragActive, setDragActive] = useState(false);
+
+  const [imageFile, setImageFile] = useState(null);
+  const [imagePreview, setImagePreview] = useState(null);
+  const [existingImage, setExistingImage] = useState(null);
+  const [imageRemoved, setImageRemoved] = useState(false);
+  const [imageAlt, setImageAlt] = useState('');
+  const [imageError, setImageError] = useState(null);
 
   useEffect(() => {
     if (question) {
@@ -53,8 +102,39 @@ export default function QuestionForm({ question, onSave, onClose }) {
       } else {
         setOptions([]);
       }
+
+      const existing = normalizeExistingImage(question);
+      setExistingImage(existing);
+      setImagePreview(existing?.url || null);
+      setImageAlt(question.image_alt || '');
+      setImageRemoved(false);
+      setImageFile(null);
+      setImageError(null);
+      return;
     }
+
+    setType('multiple_choice');
+    setQuestionText('');
+    setOptions(DEFAULT_OPTIONS);
+    setCorrectAnswer('');
+    setTimerEnabled(false);
+    setTimeLimit(30);
+    setPoints(1);
+    setImageFile(null);
+    setImagePreview(null);
+    setExistingImage(null);
+    setImageRemoved(false);
+    setImageAlt('');
+    setImageError(null);
   }, [question]);
+
+  useEffect(() => {
+    return () => {
+      if (imagePreview && imagePreview.startsWith('blob:')) {
+        URL.revokeObjectURL(imagePreview);
+      }
+    };
+  }, [imagePreview]);
 
   function handleTypeChange(newType) {
     setType(newType);
@@ -100,16 +180,109 @@ export default function QuestionForm({ question, onSave, onClose }) {
     }
   }
 
+  function validateImageFile(file) {
+    if (!file) return 'No file selected';
+
+    if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+      return 'Invalid file type. Use JPG, PNG, WebP, or GIF';
+    }
+
+    if (file.size > MAX_IMAGE_BYTES) {
+      return 'File too large. Maximum size is 2 MB';
+    }
+
+    return null;
+  }
+
+  function updatePreviewUrl(nextUrl) {
+    setImagePreview((prev) => {
+      if (prev && prev.startsWith('blob:')) {
+        URL.revokeObjectURL(prev);
+      }
+      return nextUrl;
+    });
+  }
+
+  function handleImageFile(file) {
+    const validationError = validateImageFile(file);
+    if (validationError) {
+      setImageError(validationError);
+      return;
+    }
+
+    setImageError(null);
+    setImageFile(file);
+    setImageRemoved(false);
+    updatePreviewUrl(URL.createObjectURL(file));
+  }
+
+  function handleImageDrop(e) {
+    e.preventDefault();
+    setDragActive(false);
+    const file = e.dataTransfer?.files?.[0];
+    if (file) {
+      handleImageFile(file);
+    }
+  }
+
+  function handleRemoveImage() {
+    setImageFile(null);
+    setExistingImage(null);
+    setImageRemoved(true);
+    setImageError(null);
+    setImageAlt('');
+    updatePreviewUrl(null);
+  }
+
+  function getCurrentImageMetadata(uploadedImage) {
+    if (uploadedImage) {
+      return {
+        image_path: uploadedImage.path || null,
+        image_mime: uploadedImage.mime || null,
+        image_size: uploadedImage.size || null,
+        image_width: uploadedImage.width || null,
+        image_height: uploadedImage.height || null,
+        image_hash: uploadedImage.hash || null,
+      };
+    }
+
+    if (imageRemoved) {
+      return {
+        image_path: null,
+        image_mime: null,
+        image_size: null,
+        image_width: null,
+        image_height: null,
+        image_hash: null,
+      };
+    }
+
+    if (existingImage?.image_path) {
+      return {
+        image_path: existingImage.image_path,
+        image_mime: existingImage.image_mime,
+        image_size: existingImage.image_size,
+        image_width: existingImage.image_width,
+        image_height: existingImage.image_height,
+        image_hash: existingImage.image_hash,
+      };
+    }
+
+    return {
+      image_path: null,
+      image_mime: null,
+      image_size: null,
+      image_width: null,
+      image_height: null,
+      image_hash: null,
+    };
+  }
+
   async function handleSubmit(e) {
     e.preventDefault();
     setError(null);
 
     // Validation
-    if (!questionText.trim() || questionText.trim().length < 3) {
-      setError('Question text is required (at least 3 characters)');
-      return;
-    }
-
     if (type === 'multiple_choice') {
       const filledOptions = options.filter(o => o.text.trim());
       if (filledOptions.length < 2) {
@@ -136,9 +309,28 @@ export default function QuestionForm({ question, onSave, onClose }) {
 
     setSaving(true);
     try {
+      let uploadedImage = null;
+
+      if (imageFile) {
+        const uploadResult = await api.upload('/api/quiz/media/upload', imageFile, 'image');
+        if (!uploadResult?.success || !uploadResult?.image) {
+          throw new Error(uploadResult?.error || 'Image upload failed');
+        }
+        uploadedImage = uploadResult.image;
+      }
+
+      const imageMeta = getCurrentImageMetadata(uploadedImage);
+      const hasText = questionText.trim().length >= 1;
+      const hasImage = !!imageMeta.image_path;
+
+      if (!hasText && !hasImage) {
+        setError('Question must have text, image, or both');
+        return;
+      }
+
       const data = {
         type,
-        question_text: questionText.trim(),
+        question_text: hasText ? questionText.trim() : '',
         options: type === 'multiple_choice'
           ? options.filter(o => o.text.trim()).map(o => ({ label: o.label, text: o.text.trim() }))
           : type === 'true_false'
@@ -147,6 +339,13 @@ export default function QuestionForm({ question, onSave, onClose }) {
         correct_answer: type === 'short_answer' ? (correctAnswer.trim() ? correctAnswer.trim().toLowerCase() : '') : correctAnswer,
         time_limit: timerEnabled ? Math.max(5, Math.min(300, timeLimit)) : null,
         points: Math.max(1, Math.min(100, points)),
+        image_path: imageMeta.image_path,
+        image_alt: hasImage && imageAlt.trim() ? imageAlt.trim() : null,
+        image_mime: imageMeta.image_mime,
+        image_size: imageMeta.image_size,
+        image_width: imageMeta.image_width,
+        image_height: imageMeta.image_height,
+        image_hash: imageMeta.image_hash,
       };
 
       await onSave(data);
@@ -189,16 +388,104 @@ export default function QuestionForm({ question, onSave, onClose }) {
 
             {/* Question Text */}
             <div className="form-group">
-              <label className="form-label">Question Text *</label>
+              <label className="form-label">Question Text</label>
               <textarea
                 className="form-input"
                 rows={3}
-                placeholder="Enter your question here..."
+                placeholder="Enter question text (optional when using image)..."
                 value={questionText}
                 onChange={e => setQuestionText(e.target.value)}
                 style={{ resize: 'vertical' }}
                 autoFocus
               />
+              <small className="text-muted question-form-hint">
+                Enter text, add an image below, or both.
+              </small>
+            </div>
+
+            {/* Question Image */}
+            <div className="form-group">
+              <label className="form-label">Question Image (optional)</label>
+              <div
+                className={`image-uploader ${dragActive ? 'drag-active' : ''}`}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragActive(true);
+                }}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget)) {
+                    setDragActive(false);
+                  }
+                }}
+                onDrop={handleImageDrop}
+              >
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) {
+                      handleImageFile(file);
+                    }
+                    e.target.value = '';
+                  }}
+                  hidden
+                />
+
+                {imagePreview ? (
+                  <div className="image-preview-container">
+                    <img src={imagePreview} alt="Question preview" className="image-preview" />
+                    <div className="image-preview-actions">
+                      {existingImage && !imageFile && !imageRemoved && (
+                        <span className="image-badge">Existing image</span>
+                      )}
+                      {imageFile && (
+                        <span className="image-badge image-badge-new">New image selected</span>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => fileInputRef.current?.click()}
+                      >
+                        Replace
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-sm"
+                        onClick={handleRemoveImage}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    className="image-upload-placeholder"
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    <div className="image-upload-icon">📷</div>
+                    <p>Drop image here or click to upload</p>
+                    <small>JPG, PNG, WebP, GIF - Max 2 MB</small>
+                  </div>
+                )}
+              </div>
+
+              {imageError && <div className="image-upload-error">{imageError}</div>}
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">Image Alt Text (optional)</label>
+              <input
+                type="text"
+                className="form-input"
+                placeholder="Describe the image for accessibility"
+                value={imageAlt}
+                onChange={(e) => setImageAlt(e.target.value)}
+              />
+              <small className="text-muted question-form-hint">
+                Alt text helps if the image cannot be displayed and improves accessibility.
+              </small>
             </div>
 
             {/* Multiple Choice Options */}

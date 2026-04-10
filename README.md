@@ -13,6 +13,9 @@ npm run dev
 
 # Server runs at: http://localhost:3000
 # Client runs at: http://localhost:5173
+
+# Teacher full mode (Electron + auto-rebuild student bundle)
+npm run dev:teacher-full
 ```
 
 ## Project Structure

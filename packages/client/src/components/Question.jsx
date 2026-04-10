@@ -4,14 +4,22 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import '../styles/Question.css';
+import QuestionImage from './QuestionImage';
 
-function Question({ question, index, total, selectedAnswer, onAnswer }) {
+function Question({ question, index, total, selectedAnswer, onAnswer, onDraftChange }) {
   const [localAnswer, setLocalAnswer] = useState(selectedAnswer || '');
+  const questionType = question?.type || question?.question_type;
+  const isShortAnswerQuestion = questionType === 'short_answer';
 
   // Reset local answer when question changes
   useEffect(() => {
-    setLocalAnswer(selectedAnswer || '');
-  }, [question?.id, selectedAnswer]);
+    const initialValue = selectedAnswer || '';
+    setLocalAnswer(initialValue);
+
+    if (isShortAnswerQuestion && typeof onDraftChange === 'function') {
+      onDraftChange(String(initialValue));
+    }
+  }, [question?.id, selectedAnswer, isShortAnswerQuestion, onDraftChange]);
 
   // Handle option selection for multiple choice and true/false
   const handleOptionSelect = useCallback((value) => {
@@ -22,29 +30,16 @@ function Question({ question, index, total, selectedAnswer, onAnswer }) {
   const handleTextChange = useCallback((e) => {
     const value = e.target.value;
     setLocalAnswer(value);
-  }, []);
-
-  // Submit text answer on blur or enter
-  const handleTextSubmit = useCallback(() => {
-    if (localAnswer.trim()) {
-      onAnswer(localAnswer.trim());
+    if (typeof onDraftChange === 'function') {
+      onDraftChange(value);
     }
-  }, [localAnswer, onAnswer]);
-
-  const handleKeyDown = useCallback((e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      handleTextSubmit();
-    }
-  }, [handleTextSubmit]);
+  }, [onDraftChange]);
 
   if (!question) {
     return <div className="question-empty">No question data</div>;
   }
 
   const renderOptions = () => {
-    const questionType = question.type || question.question_type;
-
     switch (questionType) {
       case 'multiple_choice':
         // Parse options if they're a JSON string
@@ -113,14 +108,12 @@ function Question({ question, index, total, selectedAnswer, onAnswer }) {
             <textarea
               value={localAnswer}
               onChange={handleTextChange}
-              onBlur={handleTextSubmit}
-              onKeyDown={handleKeyDown}
               placeholder="Type your answer here..."
               rows={4}
               aria-label="Your answer"
             />
             <p className="short-answer-hint">
-              Press Enter or click outside to save your answer
+              Your final short answer is saved when you click Next or Finish.
             </p>
           </div>
         );
@@ -130,7 +123,11 @@ function Question({ question, index, total, selectedAnswer, onAnswer }) {
     }
   };
 
-  const questionText = question.text || question.question_text;
+  const questionText = (question.text || question.question_text || '').trim();
+  const hasQuestionText = questionText.length > 0;
+  const hasQuestionImage = Boolean(
+    question.image_url || question.image_path || question.imageUrl || question.imagePath
+  );
   const points = question.points || 1;
 
   return (
@@ -145,7 +142,15 @@ function Question({ question, index, total, selectedAnswer, onAnswer }) {
       </div>
 
       <div className="question-content">
-        <h2 className="question-text">{questionText}</h2>
+        {hasQuestionImage && <QuestionImage question={question} />}
+
+        {hasQuestionText ? (
+          <h2 className="question-text">{questionText}</h2>
+        ) : hasQuestionImage ? (
+          <p className="question-text image-only">Use the image to answer this question.</p>
+        ) : (
+          <p className="question-text missing-content">Question content unavailable.</p>
+        )}
 
         {question.hint && (
           <p className="question-hint">💡 Hint: {question.hint}</p>

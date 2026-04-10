@@ -202,19 +202,36 @@ function navigateQuestion(sessionId, studentId, newIndex) {
   if (state.status !== "active") {
     throw new Error(`Cannot navigate: quiz ${state.status}`);
   }
+
+  if (!Number.isInteger(newIndex)) {
+    throw new Error(`Invalid question index: ${newIndex}`);
+  }
   
   const questionOrder = JSON.parse(state.question_order || "[]");
+  const answers = JSON.parse(state.answers || "{}");
+  const currentIndex = Number(state.current_index || 0);
   
   // Validate index
   if (newIndex < 0 || newIndex >= questionOrder.length) {
     throw new Error(`Invalid question index: ${newIndex}`);
+  }
+
+  // Students may only move sequentially to the immediate next question.
+  if (newIndex !== currentIndex + 1) {
+    throw new Error("Manual question switching is disabled");
+  }
+
+  // Require the current question to be answered before moving forward.
+  const currentQuestionId = questionOrder[currentIndex];
+  if (!currentQuestionId || !answers[currentQuestionId]) {
+    throw new Error("Answer current question before moving next");
   }
   
   const now = Date.now();
   
   // Log event
   const eventId = logEvent("QUESTION_NAVIGATED", sessionId, studentId, {
-    fromIndex: state.current_index,
+    fromIndex: currentIndex,
     toIndex: newIndex,
   });
   
@@ -286,13 +303,27 @@ function recoverStudentState(sessionId, studentId) {
   const questions = [];
   for (const qId of state.question_order) {
     const question = get(
-      "SELECT id, type, question_text, options, time_limit, points FROM questions WHERE id = ?",
+      `SELECT id, type, question_text, options, time_limit, points,
+              image_path, image_alt, image_width, image_height
+       FROM questions WHERE id = ?`,
       [qId]
     );
     if (question) {
       questions.push({
-        ...question,
+        id: question.id,
+        type: question.type,
+        question_text: question.question_text,
         options: JSON.parse(question.options || "[]"),
+        time_limit: question.time_limit,
+        points: question.points,
+        // Image fields (Phase C)
+        image_path: question.image_path || null,
+        image_alt: question.image_alt || null,
+        image_width: question.image_width || null,
+        image_height: question.image_height || null,
+        image_url: question.image_path 
+          ? `/media/questions/${question.image_path}` 
+          : null,
       });
     }
   }
