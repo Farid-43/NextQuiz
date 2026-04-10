@@ -6,7 +6,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import ConnectionStatus from '../components/ConnectionStatus';
 import Question from '../components/Question';
-import QuestionNav from '../components/QuestionNav';
 import Timer from '../components/Timer';
 import { navigateToQuestion, finishQuiz as socketFinishQuiz, submitAnswer } from '../services/socket';
 import useAuthStore from '../stores/authStore';
@@ -35,9 +34,6 @@ function Quiz() {
   const results = useQuizStore((s) => s.results);
   
   // Quiz store actions
-  const nextQuestion = useQuizStore((s) => s.nextQuestion);
-  const prevQuestion = useQuizStore((s) => s.prevQuestion);
-  const goToQuestion = useQuizStore((s) => s.goToQuestion);
   const endQuiz = useQuizStore((s) => s.endQuiz);
 
   // Computed values
@@ -47,6 +43,39 @@ function Quiz() {
     () => (questions.length > 0 ? (answeredCount / questions.length) * 100 : 0),
     [answeredCount, questions.length]
   );
+  const hasAnsweredCurrentQuestion = useMemo(() => {
+    if (!currentQuestion?.id) return false;
+    return !!answers[currentQuestion.id];
+  }, [answers, currentQuestion]);
+  const isCurrentQuestionShortAnswer = useMemo(() => {
+    if (!currentQuestion) return false;
+    return (currentQuestion.type || currentQuestion.question_type) === 'short_answer';
+  }, [currentQuestion]);
+  const storedCurrentAnswer = useMemo(() => {
+    if (!currentQuestion?.id) return '';
+    const answer = answers[currentQuestion.id]?.answer;
+    return answer == null ? '' : String(answer);
+  }, [answers, currentQuestion?.id]);
+  const [shortAnswerDraft, setShortAnswerDraft] = useState('');
+  const canProceedCurrentQuestion = useMemo(() => {
+    if (!currentQuestion?.id) return false;
+    if (isCurrentQuestionShortAnswer) {
+      return shortAnswerDraft.trim().length > 0;
+    }
+    return hasAnsweredCurrentQuestion;
+  }, [currentQuestion?.id, isCurrentQuestionShortAnswer, shortAnswerDraft, hasAnsweredCurrentQuestion]);
+  const isLastQuestion = useMemo(
+    () => currentIndex === questions.length - 1,
+    [currentIndex, questions.length]
+  );
+
+  useEffect(() => {
+    if (isCurrentQuestionShortAnswer) {
+      setShortAnswerDraft(storedCurrentAnswer);
+      return;
+    }
+    setShortAnswerDraft('');
+  }, [isCurrentQuestionShortAnswer, currentQuestion?.id, storedCurrentAnswer]);
 
   // Redirect if not authenticated
   useEffect(() => {
@@ -78,28 +107,49 @@ function Quiz() {
   // Handle answer submission
   const handleAnswer = useCallback(async (answer) => {
     if (!currentQuestion) return;
+    if (isCurrentQuestionShortAnswer) {
+      setShortAnswerDraft(answer == null ? '' : String(answer));
+      return;
+    }
     await submitAnswer(currentQuestion.id, answer);
-  }, [currentQuestion]);
+  }, [currentQuestion, isCurrentQuestionShortAnswer]);
 
-  // Handle question navigation
-  const handlePrev = useCallback(async () => {
-    await prevQuestion();
-    navigateToQuestion(currentIndex - 1);
-  }, [prevQuestion, currentIndex]);
+  const finalizeCurrentAnswer = useCallback(async () => {
+    if (!currentQuestion || !isCurrentQuestionShortAnswer) {
+      return;
+    }
 
+    const finalAnswer = shortAnswerDraft;
+    const existingAnswer = answers[currentQuestion.id]?.answer;
+    const existingText = existingAnswer == null ? '' : String(existingAnswer);
+
+    if (finalAnswer.trim().length === 0 || existingText === finalAnswer) {
+      return;
+    }
+
+    await submitAnswer(currentQuestion.id, finalAnswer);
+  }, [currentQuestion, isCurrentQuestionShortAnswer, shortAnswerDraft, answers]);
+
+  // Handle next question (sequential-only)
   const handleNext = useCallback(async () => {
-    await nextQuestion();
-    navigateToQuestion(currentIndex + 1);
-  }, [nextQuestion, currentIndex]);
+    if (!canProceedCurrentQuestion) {
+      return;
+    }
 
-  const handleQuestionSelect = useCallback(async (index) => {
-    await goToQuestion(index);
-    navigateToQuestion(index);
-  }, [goToQuestion]);
+    try {
+      await finalizeCurrentAnswer();
+      await navigateToQuestion(currentIndex + 1);
+    } catch (error) {
+      console.error('Failed to move to next question:', error);
+    }
+  }, [currentIndex, canProceedCurrentQuestion, finalizeCurrentAnswer]);
 
   // Handle quiz finish
   const handleFinish = useCallback(async () => {
-    const unansweredCount = questions.length - answeredCount;
+    await finalizeCurrentAnswer();
+
+    const latestAnsweredCount = Object.keys(useQuizStore.getState().answers).length;
+    const unansweredCount = questions.length - latestAnsweredCount;
 
     if (unansweredCount > 0) {
       const confirm = window.confirm(
@@ -121,15 +171,18 @@ function Quiz() {
           message: 'Submitted offline - results will sync when connected',
         });
         navigate('/results');
+      } else {
+        window.alert(err?.message || 'Could not submit quiz right now. Please try again.');
       }
     }
-  }, [questions.length, answeredCount, isConnected, endQuiz, navigate]);
+  }, [questions.length, isConnected, endQuiz, navigate, finalizeCurrentAnswer]);
 
   // Handle time up (quiz-wide timer)
   const handleTimeUp = useCallback(async () => {
     console.log('⏰ Time is up!');
+    await finalizeCurrentAnswer();
     await socketFinishQuiz();
-  }, []);
+  }, [finalizeCurrentAnswer]);
 
   // Per-question timer: auto-advance when individual question time expires
   const [questionStartTime, setQuestionStartTime] = useState(null);
@@ -150,16 +203,27 @@ function Quiz() {
   // Handle per-question time up
   const handleQuestionTimeUp = useCallback(async () => {
     console.log(`⏰ Question ${currentIndex + 1} time expired`);
+
+    await finalizeCurrentAnswer();
+
     if (currentIndex < questions.length - 1) {
-      // Auto-advance to next question
-      const newIndex = currentIndex + 1;
-      await goToQuestion(newIndex);
-      navigateToQuestion(newIndex);
+      // Ensure timed-out questions are locked in before moving forward.
+      const latestAnswers = useQuizStore.getState().answers;
+      if (currentQuestion?.id && !latestAnswers[currentQuestion.id]) {
+        await submitAnswer(currentQuestion.id, '');
+      }
+
+      // Auto-advance to next question.
+      try {
+        await navigateToQuestion(currentIndex + 1);
+      } catch (error) {
+        console.error('Failed to auto-advance after timer expiry:', error);
+      }
     } else {
       // Last question — auto-finish
       await socketFinishQuiz();
     }
-  }, [currentIndex, questions.length, goToQuestion]);
+  }, [currentIndex, questions.length, currentQuestion, finalizeCurrentAnswer]);
 
   // If waiting for quiz to start, show waiting screen
   if (status === 'waiting') {
@@ -272,30 +336,20 @@ function Quiz() {
           total={questions.length}
           selectedAnswer={answers[currentQuestion?.id]?.answer}
           onAnswer={handleAnswer}
+          onDraftChange={isCurrentQuestionShortAnswer ? setShortAnswerDraft : undefined}
         />
       </main>
 
       <footer className="quiz-footer">
         <div className="navigation">
-          <button
-            onClick={handlePrev}
-            disabled={currentIndex === 0}
-            className="nav-btn prev"
-          >
-            ← Previous
-          </button>
+          <span className="question-position">
+            Question {currentIndex + 1} of {questions.length}
+          </span>
 
-          <QuestionNav
-            total={questions.length}
-            current={currentIndex}
-            answers={answers}
-            questions={questions}
-            onSelect={handleQuestionSelect}
-          />
-
-          {currentIndex === questions.length - 1 ? (
+          {isLastQuestion ? (
             <button
               onClick={handleFinish}
+              disabled={!canProceedCurrentQuestion}
               className="nav-btn finish"
             >
               Finish Quiz ✓
@@ -303,13 +357,19 @@ function Quiz() {
           ) : (
             <button
               onClick={handleNext}
-              disabled={currentIndex === questions.length - 1}
+              disabled={!canProceedCurrentQuestion}
               className="nav-btn next"
             >
               Next →
             </button>
           )}
         </div>
+
+        {!canProceedCurrentQuestion && (
+          <div className="navigation-hint">
+            Answer this question to continue.
+          </div>
+        )}
 
         {/* Sync status */}
         {!isOnline && (

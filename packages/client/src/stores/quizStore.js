@@ -194,7 +194,7 @@ const useQuizStore = create((set, get) => ({
   // ============================================
 
   /**
-   * Navigate to specific question by index
+   * Set question index (internal sync/recovery use)
    * @param {number} index - Question index
    */
   goToQuestion: async (index) => {
@@ -207,29 +207,31 @@ const useQuizStore = create((set, get) => ({
   },
 
   /**
-   * Go to next question
+   * Go to next question only if current question is answered
    */
   nextQuestion: async () => {
-    const { currentIndex, questions } = get();
+    const { currentIndex, questions, answers } = get();
+    const currentQuestion = questions[currentIndex];
+
+    if (!currentQuestion || !answers[currentQuestion.id]) {
+      return false;
+    }
     
     if (currentIndex < questions.length - 1) {
       const newIndex = currentIndex + 1;
       set({ currentIndex: newIndex });
       await saveCurrentIndex(newIndex);
+      return true;
     }
+
+    return false;
   },
 
   /**
-   * Go to previous question
+   * Previous navigation is disabled for students.
    */
   prevQuestion: async () => {
-    const { currentIndex } = get();
-    
-    if (currentIndex > 0) {
-      const newIndex = currentIndex - 1;
-      set({ currentIndex: newIndex });
-      await saveCurrentIndex(newIndex);
-    }
+    return false;
   },
 
   // ============================================

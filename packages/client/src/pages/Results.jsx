@@ -2,11 +2,49 @@
 // Quiz results page
 // Step 16: Full integration with Zustand stores
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import useAuthStore from '../stores/authStore';
 import useQuizStore from '../stores/quizStore';
 import '../styles/Results.css';
+
+function resolveImageUrl(pathOrUrl) {
+  if (!pathOrUrl || typeof pathOrUrl !== 'string') return null;
+  if (pathOrUrl.startsWith('http://') || pathOrUrl.startsWith('https://')) {
+    return pathOrUrl;
+  }
+  if (pathOrUrl.startsWith('/')) {
+    return pathOrUrl;
+  }
+  return `/media/questions/${pathOrUrl}`;
+}
+
+function ReviewQuestionImage({ src, alt }) {
+  const [hasError, setHasError] = useState(false);
+
+  if (!src) return null;
+
+  if (hasError) {
+    return (
+      <div className="results-question-image-fallback" role="status" aria-live="polite">
+        Image unavailable for this question.
+      </div>
+    );
+  }
+
+  return (
+    <div className="results-question-image-wrap">
+      <img
+        src={src}
+        alt={alt || 'Question image'}
+        className="results-question-image"
+        loading="lazy"
+        decoding="async"
+        onError={() => setHasError(true)}
+      />
+    </div>
+  );
+}
 
 function Results() {
   const navigate = useNavigate();
@@ -99,6 +137,10 @@ function Results() {
 
     return {
       question: q?.question_text || q?.text || item.question || `Question ${index + 1}`,
+      questionImageUrl: resolveImageUrl(
+        q?.image_url || q?.imageUrl || item.image_url || item.imageUrl || q?.image_path || item.image_path
+      ),
+      questionImageAlt: q?.image_alt || q?.imageAlt || item.image_alt || item.imageAlt || null,
       yourAnswer: resolveOptionText(studentAns, q),
       correctAnswer: resolveOptionText(correctAns, q),
       correct: isCorrect,
@@ -231,9 +273,18 @@ function Results() {
                     </span>
                   </div>
                   <p className="question-text">{item.question}</p>
+                  {item.questionImageUrl && (
+                    <ReviewQuestionImage
+                      src={item.questionImageUrl}
+                      alt={item.questionImageAlt || item.question}
+                    />
+                  )}
                   <div className="answer-details">
                     <p>
-                      <strong>Your answer:</strong> {item.yourAnswer}
+                      <strong>Your answer:</strong>
+                    </p>
+                    <p className={item.type === 'short_answer' ? 'answer-multiline' : ''}>
+                      {item.yourAnswer}
                     </p>
                     {item.needsReview ? (
                       <p className="pending-review" style={{ color: '#ffab00', fontStyle: 'italic' }}>
@@ -242,9 +293,14 @@ function Results() {
                     ) : (
                       <>
                         {!item.correct && (
-                          <p className="correct-answer">
-                            <strong>Correct answer:</strong> {item.correctAnswer}
-                          </p>
+                          <>
+                            <p className="correct-answer">
+                              <strong>Correct answer:</strong>
+                            </p>
+                            <p className={`correct-answer ${item.type === 'short_answer' ? 'answer-multiline' : ''}`}>
+                              {item.correctAnswer}
+                            </p>
+                          </>
                         )}
                         <p className="points">
                           <strong>Points:</strong> {item.points}/{item.maxPoints}
