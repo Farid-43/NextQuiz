@@ -50,7 +50,7 @@ function Results() {
   const navigate = useNavigate();
 
   // Auth store
-  const { isAuthenticated } = useAuthStore();
+  const { isAuthenticated, user } = useAuthStore();
 
   // Quiz store
   const results = useQuizStore((s) => s.results);
@@ -185,6 +185,7 @@ function Results() {
       <header className="results-header">
         <h1>🎯 Quiz Complete!</h1>
         {quizTitle && <p className="quiz-title">{quizTitle}</p>}
+        <p className="quiz-title">Roll: {user?.roll_number || 'N/A'}</p>
       </header>
 
       <main className="results-main">

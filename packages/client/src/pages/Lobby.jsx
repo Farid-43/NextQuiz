@@ -103,7 +103,8 @@ function Lobby() {
         <h1>🎯 NextQuiz</h1>
         <div className="user-info">
           <span className={`connection-dot ${isConnected ? 'connected' : 'disconnected'}`}></span>
-          <span>👤 {user?.name}</span>
+          <span className="user-roll user-identity">🎫 Roll: {user?.roll_number || 'N/A'}</span>
+          <span className="user-name user-identity">👤 {user?.name}</span>
           <button onClick={handleLogout} className="logout-btn">
             Logout
           </button>

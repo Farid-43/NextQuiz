@@ -699,7 +699,7 @@ async function quizRoutes(fastify, options) {
     const studentStates = all(
       `SELECT ss.student_id, ss.status, ss.answers, ss.manual_grades, ss.score, ss.question_order,
               ss.started_at, ss.finished_at,
-              u.name as student_name, u.email as student_email
+              u.name as student_name, u.email as student_email, u.roll_number as student_roll_number
        FROM student_states ss
        JOIN users u ON u.id = ss.student_id
        WHERE ss.session_id = ?`,
@@ -771,6 +771,7 @@ async function quizRoutes(fastify, options) {
         id: s.student_id,
         name: s.student_name,
         email: s.student_email,
+        roll_number: s.student_roll_number || null,
         status: s.status,
         score: s.score ?? percentage,
         percentage,

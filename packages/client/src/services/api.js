@@ -43,10 +43,10 @@ export const api = {
       body: JSON.stringify({ email, password }),
     }),
 
-  register: (name, email, password) =>
+  register: (name, email, password, rollNumber) =>
     request('/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ name, email, password }),
+      body: JSON.stringify({ name, email, password, rollNumber }),
     }),
 
   // Health check

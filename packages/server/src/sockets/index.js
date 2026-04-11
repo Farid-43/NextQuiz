@@ -70,7 +70,7 @@ function initializeSockets(io) {
       
       // Get user data from database
       const user = get(
-        "SELECT id, email, name, role FROM users WHERE id = ?",
+        "SELECT id, email, name, role, roll_number FROM users WHERE id = ?",
         [session.userId]
       );
       
@@ -85,6 +85,7 @@ function initializeSockets(io) {
         email: user.email,
         name: user.name,
         role: user.role,
+        roll_number: user.roll_number,
       };
       socket.token = token;
       
