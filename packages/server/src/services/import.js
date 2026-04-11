@@ -5,6 +5,24 @@
 const { parse } = require("csv-parse/sync");
 const XLSX = require("xlsx");
 
+function getNormalizedValue(normalizedRow, exactKeys = [], prefixKeys = []) {
+  for (const key of exactKeys) {
+    if (Object.prototype.hasOwnProperty.call(normalizedRow, key)) {
+      return normalizedRow[key];
+    }
+  }
+
+  const entries = Object.entries(normalizedRow);
+  for (const prefix of prefixKeys) {
+    const found = entries.find(([key]) => key.startsWith(prefix));
+    if (found) {
+      return found[1];
+    }
+  }
+
+  return undefined;
+}
+
 /**
  * Supported question types
  */
@@ -69,19 +87,29 @@ function normalizeQuestionRow(row, rowNumber) {
   }
   
   // Extract question text (try various column names)
-  const questionText = 
-    normalized.question || 
-    normalized.question_text || 
-    normalized.text || 
-    normalized.q || 
-    "";
+  const questionText = getNormalizedValue(
+    normalized,
+    ["question", "question_text", "text", "q"],
+    ["question_"]
+  ) || "";
   
   // Extract question type
-  let type = (
-    normalized.type || 
-    normalized.question_type || 
-    "multiple_choice"
-  ).toLowerCase().trim();
+  const rawType = getNormalizedValue(
+    normalized,
+    ["type", "question_type"],
+    ["type_"]
+  );
+
+  let type = String(rawType ?? "multiple_choice").toLowerCase().trim();
+
+  // Numeric type codes from teacher template
+  if (type === "1") {
+    type = "multiple_choice";
+  } else if (type === "2") {
+    type = "true_false";
+  } else if (type === "3") {
+    type = "short_answer";
+  }
   
   // Normalize type aliases
   if (type === "mc" || type === "multiple" || type === "choice") {
@@ -119,12 +147,12 @@ function normalizeQuestionRow(row, rowNumber) {
   }
   
   // Extract correct answer
-  let correctAnswer = 
-    normalized.correct_answer || 
-    normalized.correct || 
-    normalized.answer || 
-    normalized.key || 
-    "";
+  let correctAnswer =
+    getNormalizedValue(
+      normalized,
+      ["correct_answer", "correct", "answer", "key"],
+      ["correct_answer_"]
+    ) || "";
   correctAnswer = String(correctAnswer).trim();
   
   // Normalize correct answer for true/false
@@ -138,7 +166,12 @@ function normalizeQuestionRow(row, rowNumber) {
   }
   
   // Extract time limit (null = no timer)
-  const rawTimeLimit = normalized.time_limit || normalized.time || normalized.seconds || "";
+  const rawTimeLimit =
+    getNormalizedValue(
+      normalized,
+      ["time_limit", "time", "seconds"],
+      ["time_limit_"]
+    ) || "";
   let timeLimit = null;
   if (rawTimeLimit !== "") {
     const parsed = parseInt(rawTimeLimit);
@@ -148,12 +181,13 @@ function normalizeQuestionRow(row, rowNumber) {
   }
   
   // Extract points (default 1)
-  let points = parseInt(
-    normalized.points || 
-    normalized.score || 
-    normalized.marks || 
-    "1"
+  const rawPoints = getNormalizedValue(
+    normalized,
+    ["point", "points", "score", "marks"],
+    ["point_", "points_"]
   );
+
+  let points = parseInt(rawPoints === undefined || rawPoints === "" ? "1" : rawPoints, 10);
   if (isNaN(points) || points < 1) points = 1;
   if (points > 100) points = 100;
   
@@ -273,55 +307,18 @@ function parseQuestionsFromFile(fileBuffer, filename) {
  */
 function generateCSVTemplate() {
   const headers = [
+    "type (1=mcq,2=true/false,3=short_question)",
     "question",
-    "type",
     "option_a",
     "option_b", 
     "option_c",
     "option_d",
     "correct_answer",
-    "time_limit",
-    "points"
+    "point (optional, default=1)",
+    "time_limit (optional)"
   ];
-  
-  const examples = [
-    [
-      "What is 2 + 2?",
-      "multiple_choice",
-      "3",
-      "4",
-      "5",
-      "6",
-      "B",
-      "30",
-      "10"
-    ],
-    [
-      "The Earth is flat.",
-      "true_false",
-      "",
-      "",
-      "",
-      "",
-      "false",
-      "15",
-      "5"
-    ],
-    [
-      "What is H2O commonly known as?",
-      "short_answer",
-      "",
-      "",
-      "",
-      "",
-      "water",
-      "30",
-      "10"
-    ]
-  ];
-  
-  const rows = [headers, ...examples];
-  return rows.map(row => row.map(cell => `"${cell}"`).join(",")).join("\n");
+
+  return headers.map(cell => `"${cell}"`).join(",");
 }
 
 module.exports = {

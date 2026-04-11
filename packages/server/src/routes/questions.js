@@ -677,6 +677,14 @@ async function questionRoutes(fastify, options) {
       for (const q of valid) {
         const questionId = uuidv4();
 
+        // Defensive defaults for import payload.
+        const normalizedPoints = Number.isInteger(q.points) && q.points >= 1
+          ? Math.min(q.points, 100)
+          : 1;
+        const normalizedTimeLimit = Number.isInteger(q.time_limit) && q.time_limit > 0
+          ? Math.min(Math.max(q.time_limit, 5), 300)
+          : null;
+
         // Build options array for storage
         const optionsForDb = q.options.map(opt => ({
           label: opt.label,
@@ -693,8 +701,8 @@ async function questionRoutes(fastify, options) {
             q.question,
             JSON.stringify(optionsForDb),
             q.correct_answer,
-            q.time_limit,
-            q.points,
+            normalizedTimeLimit,
+            normalizedPoints,
             orderIndex,
             now,
           ]
