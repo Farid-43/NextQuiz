@@ -4,6 +4,7 @@ import api from '../services/api';
 // ─── Add / Edit Student Modal ─────────────────────
 function StudentFormModal({ student, onSave, onClose }) {
   const isEdit = !!student;
+  const [rollNumber, setRollNumber] = useState(student?.roll_number || '');
   const [name, setName] = useState(student?.name || '');
   const [email, setEmail] = useState(student?.email || '');
   const [password, setPassword] = useState('');
@@ -17,6 +18,7 @@ function StudentFormModal({ student, onSave, onClose }) {
     try {
       if (isEdit) {
         const body = {};
+        if (rollNumber !== (student.roll_number || '')) body.rollNumber = rollNumber;
         if (name !== student.name) body.name = name;
         if (email !== student.email) body.email = email;
         await api.put(`/api/students/${student.id}`, body);
@@ -24,7 +26,7 @@ function StudentFormModal({ student, onSave, onClose }) {
           await api.put(`/api/students/${student.id}/password`, { password });
         }
       } else {
-        await api.post('/api/students', { name, email, password });
+        await api.post('/api/students', { rollNumber, name, email, password });
       }
       onSave();
     } catch (err) {
@@ -44,6 +46,17 @@ function StudentFormModal({ student, onSave, onClose }) {
         <form onSubmit={handleSubmit}>
           <div className="modal-body">
             {error && <div className="alert alert-danger">⚠️ {error}</div>}
+            <div className="form-group">
+              <label className="form-label">Roll Number {isEdit ? '' : '*'}</label>
+              <input
+                className="form-input"
+                value={rollNumber}
+                onChange={(e) => setRollNumber(e.target.value)}
+                required={!isEdit}
+                maxLength={64}
+                placeholder="e.g. 2026-001"
+              />
+            </div>
             <div className="form-group">
               <label className="form-label">Name *</label>
               <input
@@ -304,7 +317,8 @@ function StudentDetailModal({ studentId, onClose, onRefresh }) {
         <div className="modal-header">
           <div>
             <h2 style={{ margin: 0 }}>{student.name}</h2>
-            <span className="text-muted" style={{ fontSize: '0.9em' }}>{student.email}</span>
+            <div className="text-muted" style={{ fontSize: '0.9em' }}>{student.email}</div>
+            <div className="text-muted" style={{ fontSize: '0.9em' }}>Roll: {student.roll_number || '—'}</div>
           </div>
           <button className="modal-close" onClick={onClose}>×</button>
         </div>
@@ -568,7 +582,8 @@ export default function Students() {
 
   const filteredStudents = students.filter(s =>
     s.name.toLowerCase().includes(search.toLowerCase()) ||
-    s.email.toLowerCase().includes(search.toLowerCase())
+    s.email.toLowerCase().includes(search.toLowerCase()) ||
+    (s.roll_number || '').toLowerCase().includes(search.toLowerCase())
   );
 
   if (loading) {
@@ -615,7 +630,7 @@ export default function Students() {
           <input
             className="form-input"
             type="text"
-            placeholder="Search by name or email..."
+            placeholder="Search by roll, name, or email..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             style={{ paddingLeft: '36px' }}
@@ -670,6 +685,7 @@ export default function Students() {
                       onChange={toggleSelectAll}
                     />
                   </th>
+                  <th>Roll</th>
                   <th>Name</th>
                   <th>Email</th>
                   <th>Quizzes</th>
@@ -681,7 +697,7 @@ export default function Students() {
               <tbody>
                 {filteredStudents.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="text-center text-muted" style={{ padding: '24px' }}>
+                    <td colSpan={8} className="text-center text-muted" style={{ padding: '24px' }}>
                       No students match "{search}"
                     </td>
                   </tr>
@@ -695,6 +711,7 @@ export default function Students() {
                           onChange={() => toggleSelect(student.id)}
                         />
                       </td>
+                      <td className="text-muted">{student.roll_number || '—'}</td>
                       <td>
                         <strong
                           className="student-name-link"

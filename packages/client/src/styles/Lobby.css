@@ -34,6 +34,11 @@
   font-weight: 500;
 }
 
+.user-info .user-identity {
+  color: #333;
+  font-weight: 600;
+}
+
 .logout-btn {
   padding: 0.5rem 1rem;
   font-size: 0.875rem;

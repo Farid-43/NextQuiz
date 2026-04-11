@@ -5,6 +5,12 @@ const bcrypt = require("bcryptjs");
 const { run, get, all, saveDatabase } = require("../db");
 const { authenticateTeacher } = require("./auth");
 
+function normalizeRollNumber(value) {
+  if (value == null) return null;
+  const normalized = String(value).trim();
+  return normalized.length > 0 ? normalized : null;
+}
+
 async function studentRoutes(fastify, options) {
 
   // ============================================
@@ -14,7 +20,7 @@ async function studentRoutes(fastify, options) {
     const { search, sort, order } = request.query;
 
     let query = `
-      SELECT u.id, u.email, u.name, u.created_at,
+      SELECT u.id, u.email, u.name, u.roll_number, u.created_at,
              COUNT(DISTINCT ss.session_id) as quiz_count,
              ROUND(AVG(CASE WHEN ss.score IS NOT NULL THEN ss.score END), 1) as avg_score,
              MAX(ss.last_activity) as last_active
@@ -26,14 +32,14 @@ async function studentRoutes(fastify, options) {
     const params = [];
 
     if (search) {
-      query += ` AND (u.name LIKE ? OR u.email LIKE ?)`;
-      params.push(`%${search}%`, `%${search}%`);
+      query += ` AND (u.name LIKE ? OR u.email LIKE ? OR u.roll_number LIKE ?)`;
+      params.push(`%${search}%`, `%${search}%`, `%${search}%`);
     }
 
     query += ` GROUP BY u.id`;
 
     // Sort
-    const allowedSorts = ["name", "email", "quiz_count", "avg_score", "last_active", "created_at"];
+    const allowedSorts = ["name", "email", "roll_number", "quiz_count", "avg_score", "last_active", "created_at"];
     const sortCol = allowedSorts.includes(sort) ? sort : "created_at";
     const sortOrder = order === "asc" ? "ASC" : "DESC";
     query += ` ORDER BY ${sortCol} ${sortOrder}`;
@@ -52,6 +58,7 @@ async function studentRoutes(fastify, options) {
   // ============================================
   fastify.post("/", { preHandler: authenticateTeacher }, async (request, reply) => {
     const { email, password, name } = request.body || {};
+    const rollNumber = normalizeRollNumber(request.body?.rollNumber ?? request.body?.roll_number);
 
     if (!email || !password || !name) {
       return reply.code(400).send({
@@ -76,16 +83,32 @@ async function studentRoutes(fastify, options) {
       });
     }
 
+    if (rollNumber) {
+      if (rollNumber.length > 64) {
+        return reply.code(400).send({
+          success: false,
+          error: "Roll number must be 64 characters or fewer",
+        });
+      }
+      const existingRoll = get("SELECT id FROM users WHERE roll_number = ?", [rollNumber]);
+      if (existingRoll) {
+        return reply.code(409).send({
+          success: false,
+          error: "Roll number already registered",
+        });
+      }
+    }
+
     const passwordHash = await bcrypt.hash(password, 10);
 
     run(
-      `INSERT INTO users (email, password_hash, name, role) VALUES (?, ?, ?, 'student')`,
-      [email.toLowerCase(), passwordHash, name.trim()]
+      `INSERT INTO users (email, password_hash, name, role, roll_number) VALUES (?, ?, ?, 'student', ?)`,
+      [email.toLowerCase(), passwordHash, name.trim(), rollNumber]
     );
     saveDatabase();
 
     const student = get(
-      "SELECT id, email, name, role, created_at FROM users WHERE email = ?",
+      "SELECT id, email, name, role, roll_number, created_at FROM users WHERE email = ?",
       [email.toLowerCase()]
     );
 
@@ -132,10 +155,25 @@ async function studentRoutes(fastify, options) {
           continue;
         }
 
+        const rollNumber = normalizeRollNumber(s.rollNumber ?? s.roll_number);
+        if (rollNumber && rollNumber.length > 64) {
+          results.errors.push({ email: s.email, error: "Roll number must be 64 characters or fewer" });
+          results.skipped++;
+          continue;
+        }
+        if (rollNumber) {
+          const existingRoll = get("SELECT id FROM users WHERE roll_number = ?", [rollNumber]);
+          if (existingRoll) {
+            results.errors.push({ email: s.email, error: "Roll number already registered" });
+            results.skipped++;
+            continue;
+          }
+        }
+
         const hash = await bcrypt.hash(s.password, 10);
         run(
-          `INSERT INTO users (email, password_hash, name, role) VALUES (?, ?, ?, 'student')`,
-          [s.email.toLowerCase(), hash, s.name.trim()]
+          `INSERT INTO users (email, password_hash, name, role, roll_number) VALUES (?, ?, ?, 'student', ?)`,
+          [s.email.toLowerCase(), hash, s.name.trim(), rollNumber]
         );
         results.created++;
       } catch (err) {
@@ -159,7 +197,7 @@ async function studentRoutes(fastify, options) {
     const { id } = request.params;
 
     const student = get(
-      "SELECT id, email, name, role, created_at FROM users WHERE id = ? AND role = 'student'",
+      "SELECT id, email, name, role, roll_number, created_at FROM users WHERE id = ? AND role = 'student'",
       [id]
     );
 
@@ -260,6 +298,9 @@ async function studentRoutes(fastify, options) {
   fastify.put("/:id", { preHandler: authenticateTeacher }, async (request, reply) => {
     const { id } = request.params;
     const { name, email } = request.body || {};
+    const hasRollNumberField = Object.prototype.hasOwnProperty.call(request.body || {}, "rollNumber") ||
+      Object.prototype.hasOwnProperty.call(request.body || {}, "roll_number");
+    const rollNumber = normalizeRollNumber(request.body?.rollNumber ?? request.body?.roll_number);
 
     const student = get("SELECT id FROM users WHERE id = ? AND role = 'student'", [id]);
     if (!student) {
@@ -276,10 +317,26 @@ async function studentRoutes(fastify, options) {
       }
     }
 
+    if (hasRollNumberField) {
+      if (rollNumber && rollNumber.length > 64) {
+        return reply.code(400).send({ success: false, error: "Roll number must be 64 characters or fewer" });
+      }
+      if (rollNumber) {
+        const existingRoll = get(
+          "SELECT id FROM users WHERE roll_number = ? AND id != ?",
+          [rollNumber, id]
+        );
+        if (existingRoll) {
+          return reply.code(409).send({ success: false, error: "Roll number already in use" });
+        }
+      }
+    }
+
     const updates = [];
     const params = [];
     if (name) { updates.push("name = ?"); params.push(name.trim()); }
     if (email) { updates.push("email = ?"); params.push(email.toLowerCase()); }
+    if (hasRollNumberField) { updates.push("roll_number = ?"); params.push(rollNumber); }
 
     if (updates.length === 0) {
       return reply.code(400).send({ success: false, error: "Nothing to update" });
@@ -290,7 +347,7 @@ async function studentRoutes(fastify, options) {
     saveDatabase();
 
     const updated = get(
-      "SELECT id, email, name, role, created_at FROM users WHERE id = ?",
+      "SELECT id, email, name, role, roll_number, created_at FROM users WHERE id = ?",
       [id]
     );
 

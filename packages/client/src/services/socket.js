@@ -255,10 +255,6 @@ function setupQuizEvents() {
   socket.on('session:kicked', async ({ reason, timestamp }) => {
     console.log('🚫 Kicked from session:', reason);
     await quizStore().kicked(reason);
-    
-    // Show alert and redirect
-    alert(`You have been removed from the quiz: ${reason}`);
-    window.location.href = '/lobby';
   });
 
   // State synced from server

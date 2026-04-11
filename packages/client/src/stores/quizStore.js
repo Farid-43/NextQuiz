@@ -307,9 +307,42 @@ const useQuizStore = create((set, get) => ({
    * @param {string} reason - Kick reason
    */
   kicked: async (reason) => {
+    const state = get();
+    const total = state.questions.length;
+    const totalPoints = state.questions.reduce((sum, q) => sum + (q.points || 0), 0);
+
+    let correct = 0;
+    let earnedPoints = 0;
+    state.questions.forEach((q) => {
+      const submitted = state.answers?.[q.id]?.answer;
+      if (submitted == null || submitted === '') {
+        return;
+      }
+
+      const isCorrect = String(submitted).toLowerCase().trim() ===
+        String(q.correct_answer || '').toLowerCase().trim();
+      if (isCorrect) {
+        correct += 1;
+        earnedPoints += (q.points || 0);
+      }
+    });
+
+    const percentage = totalPoints > 0 ? Math.round((earnedPoints / totalPoints) * 100) : 0;
+
     set({
-      status: 'kicked',
-      results: { kicked: true, reason },
+      // Use finished state so quiz page auto-redirects to /results.
+      status: 'finished',
+      results: {
+        kicked: true,
+        reason,
+        total,
+        correct,
+        percentage,
+        score: percentage,
+        earned_points: earnedPoints,
+        total_points: totalPoints,
+        message: `You were removed by the teacher (${reason || 'No reason provided'}). Showing results based on submitted answers.`,
+      },
     });
 
     await clearQuizState();

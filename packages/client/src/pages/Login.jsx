@@ -15,6 +15,7 @@ function Login() {
     email: '',
     password: '',
     name: '',
+    rollNumber: '',
   });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -44,11 +45,22 @@ function Login() {
     setLoading(true);
     setError('');
 
+    if (!isLogin && !formData.rollNumber.trim()) {
+      setError('Roll number is required');
+      setLoading(false);
+      return;
+    }
+
     try {
       const endpoint = isLogin ? '/api/auth/login' : '/api/auth/register';
       const body = isLogin
         ? { email: formData.email, password: formData.password }
-        : formData;
+        : {
+            name: formData.name,
+            email: formData.email,
+            password: formData.password,
+            rollNumber: formData.rollNumber.trim(),
+          };
 
       const response = await fetch(endpoint, {
         method: 'POST',
@@ -98,6 +110,23 @@ function Login() {
         </div>
 
         <form onSubmit={handleSubmit} className="login-form">
+          {!isLogin && (
+            <div className="form-group">
+              <label htmlFor="rollNumber">Roll Number</label>
+              <input
+                type="text"
+                id="rollNumber"
+                name="rollNumber"
+                value={formData.rollNumber}
+                onChange={handleChange}
+                placeholder="Enter your roll number"
+                required={!isLogin}
+                maxLength={64}
+                autoComplete="off"
+              />
+            </div>
+          )}
+
           {!isLogin && (
             <div className="form-group">
               <label htmlFor="name">Name</label>

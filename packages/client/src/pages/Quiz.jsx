@@ -17,7 +17,7 @@ function Quiz() {
   const navigate = useNavigate();
 
   // Auth store
-  const { isAuthenticated } = useAuthStore();
+  const { isAuthenticated, user } = useAuthStore();
 
   // Connection store
   const { isConnected, isOnline } = useConnectionStore();
@@ -97,12 +97,13 @@ function Quiz() {
     }
   }, [status, session, questions.length, navigate]);
 
-  // Navigate to results when quiz is finished
+  // Navigate to results when quiz is finished.
+  // Teacher-triggered end events may not include a result object.
   useEffect(() => {
-    if (status === 'finished' && results) {
+    if (status === 'finished') {
       navigate('/results');
     }
-  }, [status, results, navigate]);
+  }, [status, navigate]);
 
   // Handle answer submission
   const handleAnswer = useCallback(async (answer) => {
@@ -300,6 +301,7 @@ function Quiz() {
           {session?.sessionCode && (
             <span className="session-code">Code: {session.sessionCode}</span>
           )}
+          <span className="session-code">Roll: {user?.roll_number || 'N/A'}</span>
         </div>
         <div className="quiz-timers">
           {timeLimit && (

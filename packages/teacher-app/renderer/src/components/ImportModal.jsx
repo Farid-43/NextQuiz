@@ -95,8 +95,25 @@ export default function ImportModal({ quizId, onImport, onClose }) {
     }
   }
 
-  function downloadTemplate() {
-    window.open('http://localhost:3000/api/quiz/import/template', '_blank');
+  async function downloadTemplate() {
+    try {
+      const response = await fetch('http://localhost:3000/api/quiz/import/template');
+      if (!response.ok) {
+        throw new Error('Failed to download template');
+      }
+
+      const blob = await response.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = 'nextquiz_template.csv';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(objectUrl);
+    } catch (err) {
+      setError(err.message || 'Failed to download template');
+    }
   }
 
   function resetFile() {
@@ -131,8 +148,9 @@ export default function ImportModal({ quizId, onImport, onClose }) {
             <div>
               <strong>File Format</strong>
               <p className="text-muted" style={{ fontSize: '0.85em', marginTop: '4px' }}>
-                Upload a CSV or Excel file with columns: question, type, option_a, option_b,
-                option_c, option_d, correct_answer, time_limit, points
+                Columns (in order): type (1=mcq,2=true/false,3=short_question), question,
+                option_a, option_b, option_c, option_d, correct_answer,
+                point (optional, default=1), time_limit (optional)
               </p>
             </div>
             <button className="btn btn-ghost btn-sm" onClick={downloadTemplate}>

@@ -29,7 +29,6 @@ export default function QuizEditor() {
       timeLimit: null,
       shuffleQuestions: true,
       showResults: true,
-      passingScore: 50,
       allowBack: true,
     },
   });
@@ -56,13 +55,22 @@ export default function QuizEditor() {
     }
   }, [successMsg]);
 
+  function sanitizeSettings(settings = {}) {
+    return {
+      timeLimit: settings?.timeLimit || null,
+      shuffleQuestions: settings?.shuffleQuestions ?? true,
+      showResults: settings?.showResults ?? true,
+      allowBack: settings?.allowBack ?? true,
+    };
+  }
+
   async function loadQuiz() {
     try {
       const data = await api.get(`/api/quiz/${id}`);
       setQuiz({
         title: data.quiz.title,
         description: data.quiz.description || '',
-        settings: data.quiz.settings || quiz.settings,
+        settings: sanitizeSettings(data.quiz.settings),
       });
       setQuestions(data.quiz.questions || []);
     } catch (err) {
@@ -78,11 +86,16 @@ export default function QuizEditor() {
     setError(null);
 
     try {
+      const payload = {
+        ...quiz,
+        settings: sanitizeSettings(quiz.settings),
+      };
+
       if (isNew) {
-        const data = await api.post('/api/quiz', quiz);
+        const data = await api.post('/api/quiz', payload);
         navigate(`/quizzes/${data.quiz.id}`, { replace: true });
       } else {
-        await api.put(`/api/quiz/${id}`, quiz);
+        await api.put(`/api/quiz/${id}`, payload);
         setSuccessMsg('Quiz saved successfully');
       }
     } catch (err) {
@@ -257,18 +270,6 @@ export default function QuizEditor() {
             <small className="text-muted" style={{ fontSize: '0.8em' }}>
               Leave empty for no time limit
             </small>
-          </div>
-
-          <div className="form-group">
-            <label className="form-label">Passing Score (%)</label>
-            <input
-              type="number"
-              className="form-input"
-              min={0}
-              max={100}
-              value={quiz.settings.passingScore}
-              onChange={(e) => updateSettings('passingScore', Number(e.target.value))}
-            />
           </div>
 
           <div className="form-group" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>

@@ -79,7 +79,7 @@ export async function clearAllData() {
 
 /**
  * Save authentication data
- * @param {Object} user - User object { id, email, name, role }
+ * @param {Object} user - User object { id, email, name, role, roll_number? }
  * @param {string} token - JWT token
  */
 export async function saveAuth(user, token) {
@@ -90,6 +90,7 @@ export async function saveAuth(user, token) {
     email: user.email,
     name: user.name,
     role: user.role,
+    roll_number: user.roll_number ?? user.rollNumber ?? null,
     token,
     savedAt: Date.now(),
   });

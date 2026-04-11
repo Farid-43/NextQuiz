@@ -42,6 +42,15 @@ function isValidEmail(email) {
 }
 
 /**
+ * Normalize roll number input from API payloads
+ */
+function normalizeRollNumber(value) {
+  if (value == null) return null;
+  const normalized = String(value).trim();
+  return normalized.length > 0 ? normalized : null;
+}
+
+/**
  * Create a new session token
  */
 function createSession(userId, role) {
@@ -94,7 +103,7 @@ async function authenticate(request, reply) {
   }
   
   // Get user from database
-  const user = get("SELECT id, email, name, role FROM users WHERE id = ?", [session.userId]);
+  const user = get("SELECT id, email, name, role, roll_number FROM users WHERE id = ?", [session.userId]);
   
   if (!user) {
     sessions.delete(token);
@@ -135,12 +144,13 @@ async function authRoutes(fastify, options) {
   // ============================================
   fastify.post("/register", async (request, reply) => {
     const { email, password, name } = request.body || {};
+    const rollNumber = normalizeRollNumber(request.body?.rollNumber ?? request.body?.roll_number);
     
     // Validate input
-    if (!email || !password || !name) {
+    if (!email || !password || !name || !rollNumber) {
       return reply.code(400).send({
         success: false,
-        error: "Email, password, and name are required",
+        error: "Email, password, name, and roll number are required",
       });
     }
     
@@ -164,6 +174,13 @@ async function authRoutes(fastify, options) {
         error: "Name must be at least 2 characters",
       });
     }
+
+    if (rollNumber.length > 64) {
+      return reply.code(400).send({
+        success: false,
+        error: "Roll number must be 64 characters or fewer",
+      });
+    }
     
     // Check if email already exists
     const existingUser = get("SELECT id FROM users WHERE email = ?", [email.toLowerCase()]);
@@ -174,18 +191,26 @@ async function authRoutes(fastify, options) {
         error: "Email already registered",
       });
     }
+
+    const existingRoll = get("SELECT id FROM users WHERE roll_number = ?", [rollNumber]);
+    if (existingRoll) {
+      return reply.code(409).send({
+        success: false,
+        error: "Roll number already registered",
+      });
+    }
     
     // Hash password
     const passwordHash = await bcrypt.hash(password, 10);
     
     // Insert user
     run(
-      `INSERT INTO users (email, password_hash, name, role) VALUES (?, ?, ?, ?)`,
-      [email.toLowerCase(), passwordHash, name.trim(), "student"]
+      `INSERT INTO users (email, password_hash, name, role, roll_number) VALUES (?, ?, ?, ?, ?)`,
+      [email.toLowerCase(), passwordHash, name.trim(), "student", rollNumber]
     );
     
     // Get the created user
-    const user = get("SELECT id, email, name, role FROM users WHERE email = ?", [email.toLowerCase()]);
+    const user = get("SELECT id, email, name, role, roll_number FROM users WHERE email = ?", [email.toLowerCase()]);
     
     // Create session
     const token = createSession(user.id, user.role);
@@ -200,6 +225,7 @@ async function authRoutes(fastify, options) {
         email: user.email,
         name: user.name,
         role: user.role,
+        roll_number: user.roll_number,
       },
     };
   });
@@ -220,7 +246,7 @@ async function authRoutes(fastify, options) {
     
     // Find user
     const user = get(
-      "SELECT id, email, password_hash, name, role FROM users WHERE email = ?",
+      "SELECT id, email, password_hash, name, role, roll_number FROM users WHERE email = ?",
       [email.toLowerCase()]
     );
     
@@ -254,6 +280,7 @@ async function authRoutes(fastify, options) {
         email: user.email,
         name: user.name,
         role: user.role,
+        roll_number: user.roll_number,
       },
     };
   });
@@ -299,6 +326,7 @@ async function authRoutes(fastify, options) {
         email: user.email,
         name: user.name,
         role: user.role,
+        roll_number: user.roll_number,
       },
       activeQuizState,
     };
@@ -372,13 +400,19 @@ async function authRoutes(fastify, options) {
         `UPDATE users SET role = 'teacher', password_hash = ?, name = ? WHERE id = ?`,
         [passwordHash, name.trim(), existingUser.id]
       );
-      const user = get("SELECT id, email, name, role FROM users WHERE id = ?", [existingUser.id]);
+      const user = get("SELECT id, email, name, role, roll_number FROM users WHERE id = ?", [existingUser.id]);
       const token = createSession(user.id, user.role);
       console.log(`👨‍🏫 Student upgraded to teacher: ${user.name} (${user.email})`);
       return {
         success: true,
         token,
-        user: { id: user.id, email: user.email, name: user.name, role: user.role },
+        user: {
+          id: user.id,
+          email: user.email,
+          name: user.name,
+          role: user.role,
+          roll_number: user.roll_number,
+        },
       };
     }
     
@@ -392,7 +426,7 @@ async function authRoutes(fastify, options) {
     );
     
     // Get the created user
-    const user = get("SELECT id, email, name, role FROM users WHERE email = ?", [email.toLowerCase()]);
+    const user = get("SELECT id, email, name, role, roll_number FROM users WHERE email = ?", [email.toLowerCase()]);
     
     // Create session
     const token = createSession(user.id, user.role);
@@ -407,6 +441,7 @@ async function authRoutes(fastify, options) {
         email: user.email,
         name: user.name,
         role: user.role,
+        roll_number: user.roll_number,
       },
     };
   });

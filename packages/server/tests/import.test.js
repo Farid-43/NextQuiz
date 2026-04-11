@@ -16,6 +16,37 @@ const {
 // CSV PARSING
 // ═══════════════════════════════════════════════════════
 describe("CSV Parsing", () => {
+  it("should map numeric type codes 1/2/3 to supported question types", () => {
+    const csv = `type (1=mcq,2=true/false,3=short_question),question,option_a,option_b,option_c,option_d,correct_answer,point (optional, default=1),time_limit (optional)
+1,"What is 2+2?",3,4,5,6,B,10,30
+2,"Earth is flat",,,,,false,,
+3,"What is H2O?",,,,,water,,`;
+
+    const results = parseCSV(Buffer.from(csv));
+    expect(results).toHaveLength(3);
+    expect(results[0].type).toBe("multiple_choice");
+    expect(results[1].type).toBe("true_false");
+    expect(results[2].type).toBe("short_answer");
+  });
+
+  it("should default point to 1 when optional point column is empty", () => {
+    const csv = `type (1=mcq,2=true/false,3=short_question),question,option_a,option_b,option_c,option_d,correct_answer,point (optional, default=1),time_limit (optional)
+1,"What is 2+2?",3,4,5,6,B,,30`;
+
+    const results = parseCSV(Buffer.from(csv));
+    expect(results).toHaveLength(1);
+    expect(results[0].points).toBe(1);
+  });
+
+  it("should set time_limit to null when optional time_limit column is empty", () => {
+    const csv = `type (1=mcq,2=true/false,3=short_question),question,option_a,option_b,option_c,option_d,correct_answer,point (optional, default=1),time_limit (optional)
+1,"What is 2+2?",3,4,5,6,B,10,`;
+
+    const results = parseCSV(Buffer.from(csv));
+    expect(results).toHaveLength(1);
+    expect(results[0].time_limit).toBeNull();
+  });
+
   it("should parse a well-formed CSV", () => {
     const csv = `question,type,option_a,option_b,option_c,option_d,correct_answer,time_limit,points
 "What is 2+2?",multiple_choice,3,4,5,6,B,30,10
@@ -287,6 +318,27 @@ describe("Question Validation", () => {
     expect(invalid[0].errors[0]).toContain("Invalid type");
   });
 
+  it("should reject invalid numeric type code", () => {
+    const { valid, invalid } = validateQuestions([
+      {
+        rowNumber: 2,
+        question: "What is this?",
+        type: "9",
+        options: [
+          { label: "A", text: "1" },
+          { label: "B", text: "2" },
+        ],
+        correct_answer: "A",
+        time_limit: 30,
+        points: 10,
+      },
+    ]);
+
+    expect(valid).toHaveLength(0);
+    expect(invalid).toHaveLength(1);
+    expect(invalid[0].errors[0]).toContain("Invalid type");
+  });
+
   it("should separate valid from invalid in batch", () => {
     const questions = [
       {
@@ -359,36 +411,29 @@ describe("CSV Template Generation", () => {
     expect(template).toContain("type");
     expect(template).toContain("correct_answer");
     expect(template).toContain("time_limit");
-    expect(template).toContain("points");
+    expect(template).toContain("point");
   });
 
-  it("should include example rows", () => {
+  it("should include only the header row", () => {
     const template = generateCSVTemplate();
     const lines = template.split("\n");
 
-    // Header + 3 examples
-    expect(lines.length).toBeGreaterThanOrEqual(4);
+    expect(lines.length).toBe(1);
   });
 
   it("should be parseable by parseCSV", () => {
     const template = generateCSVTemplate();
     const questions = parseCSV(Buffer.from(template));
 
-    expect(questions.length).toBeGreaterThanOrEqual(3);
-
-    // Should have at least one of each type
-    const types = questions.map((q) => q.type);
-    expect(types).toContain("multiple_choice");
-    expect(types).toContain("true_false");
-    expect(types).toContain("short_answer");
+    expect(questions).toHaveLength(0);
   });
 
-  it("should produce valid questions when parsed and validated", () => {
+  it("should produce no rows to validate when parsed", () => {
     const template = generateCSVTemplate();
     const questions = parseCSV(Buffer.from(template));
     const { valid, invalid } = validateQuestions(questions);
 
-    expect(valid.length).toBeGreaterThanOrEqual(3);
+    expect(valid).toHaveLength(0);
     expect(invalid).toHaveLength(0);
   });
 });

@@ -18,7 +18,7 @@ const useAuthStore = create(
       // ============================================
       // State
       // ============================================
-      user: null,           // { id, email, name, role }
+      user: null,           // { id, email, name, role, roll_number? }
       token: null,          // JWT token
       isAuthenticated: false,
       isLoading: true,      // True until initial check completes
@@ -96,6 +96,7 @@ const useAuthStore = create(
                 email: auth.email,
                 name: auth.name,
                 role: auth.role,
+                roll_number: auth.roll_number ?? null,
               },
               token: auth.token,
               isAuthenticated: true,

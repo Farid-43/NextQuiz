@@ -21,6 +21,7 @@ function runMigrations() {
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       email TEXT UNIQUE NOT NULL,
+      roll_number TEXT UNIQUE,
       password_hash TEXT NOT NULL,
       name TEXT NOT NULL,
       role TEXT NOT NULL DEFAULT 'student' CHECK (role IN ('student', 'teacher')),
@@ -142,6 +143,18 @@ function runMigrations() {
     db.run(`ALTER TABLE student_states ADD COLUMN manual_grades TEXT DEFAULT '{}'`);
   } catch (e) {
     // Column already exists — ignore
+  }
+
+  try {
+    db.run(`ALTER TABLE users ADD COLUMN roll_number TEXT DEFAULT NULL`);
+  } catch (e) {
+    // Column already exists — ignore
+  }
+
+  try {
+    db.run("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_roll_number_unique ON users(roll_number) WHERE roll_number IS NOT NULL");
+  } catch (e) {
+    // Index may already exist
   }
 
   // ============================================

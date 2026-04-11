@@ -158,17 +158,14 @@ export default function Results() {
   // Export CSV
   function exportCSV() {
     if (!results) return;
-    const header = ['Rank', 'Name', 'Email', 'Score', 'Percentage', 'Status', 'Time (s)', 'Passed'];
-    const rows = sortedStudents.map((s, i) => [
-      i + 1,
-      s.name,
-      s.email,
-      `${s.earnedPoints}/${s.maxScore}`,
-      `${s.percentage}%`,
-      s.status,
-      s.timeTaken ?? '',
-      s.passed ? 'Yes' : 'No',
-    ]);
+    const header = ['Roll', 'Name', 'Marks'];
+    const rows = sortedStudents.map((s) => {
+      return [
+        s.roll_number ?? '',
+        s.name ?? '',
+        s.earnedPoints ?? 0,
+      ];
+    });
     const csv = [header, ...rows].map(r => r.map(c => `"${c}"`).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
