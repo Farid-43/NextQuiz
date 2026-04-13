@@ -16,7 +16,7 @@
     "dev:teacher-renderer": "cd packages/teacher-app/renderer && npx vite --port 5174",
     "build": "npm run build -w @nextquiz/server && npm run build -w @nextquiz/client",
     "build:client": "npm run build -w @nextquiz/client",
-    "build:teacher": "npm run build -w @nextquiz/teacher-app",
+    "build:teacher": "npm run build -w @nextquiz/client && npm run build -w @nextquiz/teacher-app",
     "start": "npm run start -w @nextquiz/server",
     "start:teacher": "npm run start -w @nextquiz/teacher-app",
     "install:all": "npm install",

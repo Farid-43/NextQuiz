@@ -48,6 +48,13 @@
         ]
       },
       {
+        "from": "../client/dist",
+        "to": "server/client/dist",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
         "from": "../server/package.json",
         "to": "server/package.json"
       },

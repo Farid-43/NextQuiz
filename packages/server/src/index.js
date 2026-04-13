@@ -32,6 +32,29 @@ let io = null;
 let orphanCleanupJob = null;
 
 /**
+ * Resolve the built student client directory for both dev and packaged modes.
+ * Returns null if not found.
+ */
+function resolveClientDistPath() {
+  const candidates = [
+    // Dev mode from packages/server/src
+    path.join(__dirname, "../../client/dist"),
+    // Packaged mode when copied to resources/server/client/dist
+    path.join(__dirname, "../client/dist"),
+    // Fallback when running from repository root
+    path.join(process.cwd(), "packages/client/dist"),
+  ];
+
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+
+  return null;
+}
+
+/**
  * Get the Socket.io instance
  * @returns {Server} Socket.io server instance
  */
@@ -78,13 +101,16 @@ async function start() {
     });
     console.log(`📷 Media route: /media/questions/ → ${uploadsDir}`);
 
-    // Static files - Serve the built client app
-    const clientDistPath = path.join(__dirname, "../../client/dist");
-    if (fs.existsSync(clientDistPath)) {
+    // Static files - Serve the built student client app
+    const clientDistPath = resolveClientDistPath();
+    if (clientDistPath) {
       await fastify.register(require("@fastify/static"), {
         root: clientDistPath,
         prefix: "/",
       });
+      console.log(`🌐 Student UI route: / → ${clientDistPath}`);
+    } else {
+      console.warn("⚠️ Student UI build not found. Non-API routes may fail in this environment.");
     }
 
     // ============================================
@@ -173,8 +199,17 @@ async function start() {
       if (request.url.startsWith('/api/')) {
         return reply.code(404).send({ error: 'Not Found' });
       }
-      // Otherwise serve the SPA
-      return reply.sendFile('index.html');
+
+      // Otherwise serve the SPA if static plugin decorated reply.
+      if (typeof reply.sendFile === 'function') {
+        return reply.sendFile('index.html');
+      }
+
+      return reply.code(500).send({
+        statusCode: 500,
+        error: 'Internal Server Error',
+        message: 'Student UI files are missing. Rebuild installer with client dist included.',
+      });
     });
 
     // ============================================

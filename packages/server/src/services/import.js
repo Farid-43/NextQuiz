@@ -212,23 +212,29 @@ function validateQuestions(questions) {
   const invalid = [];
   
   for (const q of questions) {
+    const errorDetails = [];
     const errors = [];
+
+    function addError(column, message) {
+      errorDetails.push({ column, message });
+      errors.push(message);
+    }
     
     // Required: question text
     if (!q.question || q.question.length < 3) {
-      errors.push("Question text is required (min 3 characters)");
+      addError("question", "Question text is required (min 3 characters)");
     }
     
     // Validate type
     if (!QUESTION_TYPES.includes(q.type)) {
-      errors.push(`Invalid type "${q.type}". Must be: ${QUESTION_TYPES.join(", ")}`);
+      addError("type", `Invalid type "${q.type}". Must be: ${QUESTION_TYPES.join(", ")}`);
     }
     
     // Validate based on type
     if (q.type === "multiple_choice") {
       // Must have at least 2 options
       if (q.options.length < 2) {
-        errors.push("Multiple choice questions must have at least 2 options");
+        addError("option_a..option_d", "Multiple choice questions must have at least 2 options");
       }
       
       // Correct answer must be a valid option label
@@ -236,27 +242,29 @@ function validateQuestions(questions) {
         const validLabels = q.options.map(o => o.label.toUpperCase());
         const answerLabel = q.correct_answer.toUpperCase();
         if (!validLabels.includes(answerLabel)) {
-          errors.push(`Correct answer "${q.correct_answer}" doesn't match options: ${validLabels.join(", ")}`);
+          addError("correct_answer", `Correct answer "${q.correct_answer}" doesn't match options: ${validLabels.join(", ")}`);
         }
       }
     } else if (q.type === "true_false") {
       // Correct answer must be true or false
       const lowerAnswer = q.correct_answer.toLowerCase();
       if (lowerAnswer !== "true" && lowerAnswer !== "false") {
-        errors.push(`True/false answer must be "true" or "false", got "${q.correct_answer}"`);
+        addError("correct_answer", `True/false answer must be "true" or "false", got "${q.correct_answer}"`);
       }
     } else if (q.type === "short_answer") {
       // Must have a correct answer
       if (!q.correct_answer) {
-        errors.push("Short answer questions must have a correct answer");
+        addError("correct_answer", "Short answer questions must have a correct answer");
       }
     }
     
     if (errors.length > 0) {
       invalid.push({
+        row: q.rowNumber,
         rowNumber: q.rowNumber,
         question: q.question?.substring(0, 50) || "(empty)",
         errors,
+        errorDetails,
       });
     } else {
       valid.push(q);

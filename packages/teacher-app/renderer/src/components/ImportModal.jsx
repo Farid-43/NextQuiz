@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useRef, useState } from 'react';
 import api from '../services/api';
 
 export default function ImportModal({ quizId, onImport, onClose }) {
@@ -277,8 +277,18 @@ export default function ImportModal({ quizId, onImport, onClose }) {
                   </h4>
                   {preview.preview.invalid.map((inv, i) => (
                     <div key={i} className="invalid-item">
-                      <span>Row {inv.row || i + 1}:</span>
-                      <span className="text-danger">{inv.error || inv.reason}</span>
+                      <span>Row {inv.rowNumber || inv.row || i + 1}:</span>
+                      <span className="text-danger">
+                        {
+                          Array.isArray(inv.errorDetails) && inv.errorDetails.length > 0
+                            ? inv.errorDetails
+                                .map(detail => `(${detail.column || 'unknown'}) ${detail.message}`)
+                                .join(' | ')
+                            : Array.isArray(inv.errors) && inv.errors.length > 0
+                              ? inv.errors.join(' | ')
+                              : (inv.error || inv.reason || 'Invalid row data')
+                        }
+                      </span>
                     </div>
                   ))}
                 </div>
