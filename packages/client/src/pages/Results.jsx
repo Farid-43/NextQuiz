@@ -4,6 +4,7 @@
 
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { syncState } from '../services/socket';
 import useAuthStore from '../stores/authStore';
 import useQuizStore from '../stores/quizStore';
 import '../styles/Results.css';
@@ -53,11 +54,17 @@ function Results() {
   const { isAuthenticated, user } = useAuthStore();
 
   // Quiz store
+  const status = useQuizStore((s) => s.status);
+  const session = useQuizStore((s) => s.session);
   const results = useQuizStore((s) => s.results);
   const quizTitle = useQuizStore((s) => s.quizTitle);
   const questions = useQuizStore((s) => s.questions);
-  const answers = useQuizStore((s) => s.answers);
+  const endQuiz = useQuizStore((s) => s.endQuiz);
+  const markSubmitted = useQuizStore((s) => s.markSubmitted);
   const resetQuiz = useQuizStore((s) => s.reset);
+  const [isLoadingFinalResults, setIsLoadingFinalResults] = useState(false);
+  const [finalResultsError, setFinalResultsError] = useState('');
+  const hasReleasedResults = typeof results?.score === 'number' || Array.isArray(results?.details);
 
   // Redirect if not authenticated
   useEffect(() => {
@@ -65,6 +72,71 @@ function Results() {
       navigate('/login');
     }
   }, [isAuthenticated, navigate]);
+
+  const teacherEndedSession = session?.status === 'ended';
+  const canShowResultsScreen = status === 'kicked'
+    || (status === 'finished' && teacherEndedSession)
+    || (status === 'submitted' && teacherEndedSession);
+
+  // Block premature result view until the teacher ends the session.
+  useEffect(() => {
+    if (!isAuthenticated) return;
+
+    if (canShowResultsScreen) {
+      return;
+    }
+
+    const code = session?.sessionCode || session?.session_code || session?.code;
+    navigate(code ? `/quiz/${code}` : '/lobby');
+  }, [canShowResultsScreen, isAuthenticated, session, navigate]);
+
+  // If the teacher has ended the quiz but this client only has a pending state,
+  // fetch the released result payload and promote the store to "finished".
+  useEffect(() => {
+    if (!isAuthenticated || status === 'kicked' || !teacherEndedSession || hasReleasedResults) {
+      return;
+    }
+
+    let cancelled = false;
+
+    const loadFinalResults = async () => {
+      setIsLoadingFinalResults(true);
+      setFinalResultsError('');
+
+      try {
+        const syncResponse = await syncState();
+        if (cancelled) return;
+
+        if (syncResponse?.final_results) {
+          await endQuiz({
+            ...syncResponse.final_results,
+            message: syncResponse.final_results.message || 'Quiz ended by teacher',
+          });
+          return;
+        }
+
+        await markSubmitted(
+          'Quiz ended by teacher. Final results are still being prepared.',
+          null,
+          'ended'
+        );
+        setFinalResultsError('Final results are not ready yet.');
+      } catch (error) {
+        if (cancelled) return;
+        setFinalResultsError(error?.message || 'Could not load final results yet.');
+      } finally {
+        if (!cancelled) {
+          setIsLoadingFinalResults(false);
+        }
+      }
+    };
+
+    loadFinalResults();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [hasReleasedResults, isAuthenticated, status, teacherEndedSession, endQuiz, markSubmitted]);
 
   const handleBackToLobby = async () => {
     await resetQuiz();
@@ -151,22 +223,10 @@ function Results() {
     };
   };
 
-  // Generate details from server details or fall back to local answers
-  const details = displayResults.details?.length > 0 
+  // Only use server-provided details; client question payload does not include correct answers.
+  const details = Array.isArray(displayResults.details) && displayResults.details.length > 0
     ? displayResults.details.map(normalizeDetail)
-    : questions.map((q, index) => {
-        const answer = answers[q.id];
-        return normalizeDetail({
-          question_id: q.id,
-          student_answer: answer?.answer || null,
-          correct_answer: q.correct_answer || '',
-          is_correct: answer?.answer != null && 
-            String(answer.answer).toLowerCase().trim() === String(q.correct_answer || '').toLowerCase().trim(),
-          points: (answer?.answer != null && 
-            String(answer.answer).toLowerCase().trim() === String(q.correct_answer || '').toLowerCase().trim())
-            ? (q.points || 1) : 0,
-        }, index);
-      });
+    : [];
 
   // Split results: instant (MC/TF) vs pending (short answer needing review)
   const pendingItems = details.filter(d => d.needsReview);
@@ -179,6 +239,36 @@ function Results() {
   const pendingMax = pendingItems.reduce((sum, d) => sum + d.maxPoints, 0);
   const instantPercent = totalPoints > 0 ? Math.round((instantEarned / totalPoints) * 100) : 0;
   const instantPassed = instantPercent >= 50;
+
+  if (teacherEndedSession && !hasReleasedResults) {
+    return (
+      <div className="results-page">
+        <header className="results-header">
+          <h1>Loading Results...</h1>
+          {quizTitle && <p className="quiz-title">{quizTitle}</p>}
+          <p className="quiz-title">Roll: {user?.roll_number || 'N/A'}</p>
+        </header>
+
+        <main className="results-main">
+          <div className="score-card">
+            <div className="results-loading">
+              {isLoadingFinalResults && <div className="spinner"></div>}
+              <p>{displayResults.message || 'Final results are loading...'}</p>
+            </div>
+            {finalResultsError && (
+              <p className="result-message">{finalResultsError}</p>
+            )}
+          </div>
+        </main>
+
+        <footer className="results-footer">
+          <button onClick={handleBackToLobby} className="back-btn">
+            Back to Lobby
+          </button>
+        </footer>
+      </div>
+    );
+  }
 
   return (
     <div className="results-page">

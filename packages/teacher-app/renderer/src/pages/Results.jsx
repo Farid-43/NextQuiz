@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { jsPDF } from 'jspdf';
 import { Link } from 'react-router-dom';
 import {
     Bar,
@@ -13,6 +14,41 @@ import api from '../services/api';
 
 const CHART_COLORS = ['#ff4444', '#ff8c00', '#ffab00', '#4cc9f0', '#00c853'];
 const SERVER_BASE_URL = 'http://localhost:3000';
+
+function sanitizeFilePart(value, fallback = 'student') {
+  const cleaned = String(value ?? '')
+    .trim()
+    .replace(/[^a-z0-9]+/gi, '_')
+    .replace(/^_+|_+$/g, '');
+  return cleaned || fallback;
+}
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function answerText(value) {
+  if (value == null || value === '') return 'No answer';
+  return String(value);
+}
+
+function correctAnswerText(value) {
+  if (value == null || value === '') return 'No correct answer set';
+  return String(value);
+}
+
+function addWrappedText(doc, text, x, y, maxWidth, lineHeight = 6) {
+  const lines = doc.splitTextToSize(String(text ?? ''), maxWidth);
+  doc.text(lines, x, y);
+  return y + (lines.length * lineHeight);
+}
 
 function toAbsoluteImageUrl(pathOrUrl) {
   if (!pathOrUrl || typeof pathOrUrl !== 'string') return null;
@@ -158,24 +194,22 @@ export default function Results() {
   // Export CSV
   function exportCSV() {
     if (!results) return;
-    const header = ['Roll', 'Name', 'Marks'];
+    const header = ['Name', 'Roll', 'Marks', 'Total Marks', 'Percentage', 'Status'];
     const rows = sortedStudents.map((s) => {
       return [
-        s.roll_number ?? '',
         s.name ?? '',
+        s.roll_number ?? '',
         s.earnedPoints ?? 0,
+        s.maxScore ?? 0,
+        `${s.percentage ?? 0}%`,
+        s.passed ? 'Passed' : 'Failed',
       ];
     });
     const csv = [header, ...rows].map(r => r.map(c => `"${c}"`).join(',')).join('\n');
-    const blob = new Blob([csv], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `results-${results.session.quiz_title.replace(/[^a-z0-9]/gi, '_')}-${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+    downloadBlob(
+      new Blob([csv], { type: 'text/csv;charset=utf-8' }),
+      `results-${sanitizeFilePart(results.session.quiz_title, 'quiz')}-${new Date().toISOString().slice(0, 10)}.csv`
+    );
   }
 
   function formatTime(seconds) {
@@ -199,6 +233,123 @@ export default function Results() {
       setError(err.message);
     }
   };
+
+  async function downloadStudentReport(student) {
+    if (!results || !student) return;
+
+    const quizSlug = sanitizeFilePart(results.session.quiz_title, 'quiz');
+    const studentSlug = sanitizeFilePart(student.roll_number || student.name || student.id, 'student');
+    const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const pageHeight = doc.internal.pageSize.getHeight();
+    const margin = 14;
+    const contentWidth = pageWidth - (margin * 2);
+    let y = 18;
+
+    const ensureSpace = (required = 16) => {
+      if (y + required <= pageHeight - margin) {
+        return;
+      }
+      doc.addPage();
+      y = 18;
+    };
+
+    doc.setFillColor(230, 238, 255);
+    doc.roundedRect(margin, 10, contentWidth, 34, 4, 4, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(18);
+    y = addWrappedText(doc, results.session.quiz_title || 'Quiz Result', margin + 4, 20, contentWidth - 8, 8);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(11);
+    y = addWrappedText(doc, 'Student result report', margin + 4, y + 1, contentWidth - 8, 6);
+
+    y = 52;
+    doc.setFontSize(11);
+    const summaryRows = [
+      ['Student', student.name || 'Unknown'],
+      ['Roll', student.roll_number || 'N/A'],
+      ['Marks', `${student.earnedPoints ?? 0} / ${student.maxScore ?? 0}`],
+      ['Percentage', `${student.percentage ?? 0}%`],
+      ['Status', student.passed ? 'Passed' : 'Failed'],
+      ['Time Taken', formatTime(student.timeTaken)],
+    ];
+
+    summaryRows.forEach(([label, value], index) => {
+      const column = index % 2;
+      const row = Math.floor(index / 2);
+      const cardX = margin + (column * ((contentWidth - 6) / 2 + 6));
+      const cardY = y + (row * 18);
+      const cardWidth = (contentWidth - 6) / 2;
+      doc.setDrawColor(216, 225, 240);
+      doc.roundedRect(cardX, cardY, cardWidth, 14, 3, 3);
+      doc.setFont('helvetica', 'bold');
+      doc.text(label, cardX + 3, cardY + 5);
+      doc.setFont('helvetica', 'normal');
+      doc.text(String(value), cardX + 3, cardY + 10);
+    });
+
+    y += 60;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(14);
+    doc.text('Submitted Answers', margin, y);
+    y += 8;
+
+    if (!student.answers || student.answers.length === 0) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(11);
+      doc.text('No submitted answers found for this student.', margin, y);
+    } else {
+      student.answers.forEach((answer, index) => {
+        ensureSpace(44);
+
+        const statusText = answer.needs_review
+          ? 'Pending Review'
+          : answer.correct
+            ? 'Correct'
+            : 'Incorrect';
+
+        doc.setDrawColor(216, 225, 240);
+        doc.roundedRect(margin, y - 4, contentWidth, 34, 3, 3);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(12);
+        doc.text(`Question ${index + 1}`, margin + 3, y + 2);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(10);
+        doc.text(`Status: ${statusText}`, pageWidth - margin - 34, y + 2);
+
+        y = addWrappedText(doc, answer.question_text || `Question ${index + 1}`, margin + 3, y + 8, contentWidth - 6, 5);
+        y = addWrappedText(doc, `Student answer: ${answerText(answer.student_answer)}`, margin + 3, y + 2, contentWidth - 6, 5);
+        y = addWrappedText(doc, `Correct answer: ${correctAnswerText(answer.correct_answer)}`, margin + 3, y + 2, contentWidth - 6, 5);
+        y = addWrappedText(
+          doc,
+          `Points: ${answer.points_earned ?? 0}/${answer.max_points ?? 0} | Type: ${answer.type || 'unknown'}`,
+          margin + 3,
+          y + 2,
+          contentWidth - 6,
+          5
+        );
+        y += 8;
+      });
+    }
+
+    ensureSpace(12);
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(9);
+    doc.text(`Generated on ${new Date().toLocaleString()}`, margin, pageHeight - 10);
+    doc.save(`${quizSlug}-${studentSlug}-result.pdf`);
+  }
+
+  async function downloadAllStudentReports() {
+    if (!results) return;
+
+    for (const student of sortedStudents) {
+      // Small pause keeps repeated downloads more reliable in the Electron shell.
+      // eslint-disable-next-line no-await-in-loop
+      await downloadStudentReport(student);
+      // eslint-disable-next-line no-await-in-loop
+      await new Promise((resolve) => window.setTimeout(resolve, 180));
+    }
+  }
 
   // Empty state
   if (!loading && sessions.length === 0) {
@@ -240,6 +391,9 @@ export default function Results() {
           </select>
           <button className="btn btn-success btn-sm" onClick={exportCSV} disabled={!results}>
             📥 Export CSV
+          </button>
+          <button className="btn btn-primary btn-sm" onClick={downloadAllStudentReports} disabled={!results}>
+            Download All Reports
           </button>
         </div>
       </div>
@@ -355,6 +509,7 @@ export default function Results() {
                     <th onClick={() => handleSort('name')} style={{ cursor: 'pointer' }}>
                       Student{sortIcon('name')}
                     </th>
+                    <th>Roll</th>
                     <th onClick={() => handleSort('earnedPoints')} style={{ cursor: 'pointer' }}>
                       Score{sortIcon('earnedPoints')}
                     </th>
@@ -365,7 +520,7 @@ export default function Results() {
                     <th onClick={() => handleSort('timeTaken')} style={{ cursor: 'pointer' }}>
                       Time{sortIcon('timeTaken')}
                     </th>
-                    <th style={{ width: 80 }}>Details</th>
+                    <th style={{ width: 180 }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -376,13 +531,14 @@ export default function Results() {
                       rank={idx + 1}
                       expanded={expandedStudent === student.id}
                       onToggle={() => setExpandedStudent(expandedStudent === student.id ? null : student.id)}
+                      onDownload={() => downloadStudentReport(student)}
                       onGrade={gradeAnswer}
                       formatTime={formatTime}
                     />
                   ))}
                   {sortedStudents.length === 0 && (
                     <tr>
-                      <td colSpan={7} className="text-center text-muted" style={{ padding: 40 }}>
+                      <td colSpan={8} className="text-center text-muted" style={{ padding: 40 }}>
                         No students participated in this session.
                       </td>
                     </tr>
@@ -397,7 +553,7 @@ export default function Results() {
   );
 }
 
-function StudentRow({ student, rank, expanded, onToggle, onGrade, formatTime }) {
+function StudentRow({ student, rank, expanded, onToggle, onDownload, onGrade, formatTime }) {
   const pctColor = student.percentage >= 80 ? 'var(--success)' : student.percentage >= 50 ? 'var(--warning)' : 'var(--danger)';
 
   return (
@@ -410,6 +566,7 @@ function StudentRow({ student, rank, expanded, onToggle, onGrade, formatTime }) 
           <div style={{ fontWeight: 500 }}>{student.name}</div>
           <div style={{ fontSize: '0.8em', color: '#666' }}>{student.email}</div>
         </td>
+        <td>{student.roll_number || 'â€”'}</td>
         <td>{student.earnedPoints}/{student.maxScore}</td>
         <td>
           <div className="flex items-center gap-2">
@@ -447,14 +604,19 @@ function StudentRow({ student, rank, expanded, onToggle, onGrade, formatTime }) 
         </td>
         <td>{formatTime(student.timeTaken)}</td>
         <td>
-          <button className="btn btn-ghost btn-sm" onClick={onToggle}>
-            {expanded ? 'Hide' : 'Show'}
-          </button>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button className="btn btn-ghost btn-sm" onClick={onToggle}>
+              {expanded ? 'Hide' : 'Show'}
+            </button>
+            <button className="btn btn-primary btn-sm" onClick={onDownload}>
+              Download
+            </button>
+          </div>
         </td>
       </tr>
       {expanded && (
         <tr>
-          <td colSpan={7} style={{ padding: '12px 16px', background: 'rgba(255,255,255,0.02)' }}>
+          <td colSpan={8} style={{ padding: '12px 16px', background: 'rgba(255,255,255,0.02)' }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               {student.answers.map((a, i) => {
                 const isShortAnswer = a.type === 'short_answer';

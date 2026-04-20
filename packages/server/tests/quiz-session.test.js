@@ -295,6 +295,27 @@ describe("Results & Analytics", () => {
     expect(result.total).toBe(4);
   });
 
+  it("should build final result payload for already-finished students", async () => {
+    const student = await createTestStudent({ num: 91 });
+    stateManager.createStudentState(session.sessionId, student.id);
+
+    stateManager.submitAnswer(
+      session.sessionId,
+      student.id,
+      quiz.questions[0].id,
+      quiz.questions[0].correct_answer
+    );
+    stateManager.finishQuiz(session.sessionId, student.id);
+
+    const finalResults = stateManager.getFinalResults(session.sessionId, student.id);
+    expect(finalResults).toBeTruthy();
+    expect(finalResults.score).toBe(25);
+    expect(finalResults.correct).toBe(1);
+    expect(finalResults.total).toBe(4);
+    expect(finalResults.finished_at).toBeDefined();
+    expect(finalResults.details).toHaveLength(4);
+  });
+
   it("should calculate session-wide statistics", async () => {
     const students = [];
     for (let i = 0; i < 5; i++) {

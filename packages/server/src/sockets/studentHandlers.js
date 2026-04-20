@@ -12,6 +12,13 @@ const stateManager = require("../services/state-manager");
  */
 function studentHandlers(io, socket) {
   const user = socket.user;
+
+  // Build final results from persisted student state (used when quiz is ended).
+  const buildFinalResults = (allowUnfinished = false) => {
+    return stateManager.getFinalResults(socket.sessionId, user.id, {
+      allowUnfinished,
+    });
+  };
   
   // ============================================
   // student:join-session - Join a quiz session
@@ -229,13 +236,11 @@ function studentHandlers(io, socket) {
       }
       
       const result = stateManager.finishQuiz(socket.sessionId, user.id);
-      
-      // Get session settings to check if results should be shown
+
       const session = get(
-        "SELECT settings FROM quiz_sessions WHERE id = ?",
+        "SELECT status FROM quiz_sessions WHERE id = ?",
         [socket.sessionId]
       );
-      const settings = JSON.parse(session?.settings || "{}");
       
       // Notify teacher
       io.to(`teacher:${socket.sessionId}`).emit("student:finished", {
@@ -248,26 +253,36 @@ function studentHandlers(io, socket) {
       });
       
       console.log(`🏁 ${user.name} finished quiz with score ${result.score}%`);
-      
-      // Only send detailed results if settings allow
-      if (settings.showResults !== false) {
-        callback?.({
-          success: true,
-          score: result.score,
-          correct: result.correct,
-          total: result.total,
-          earned_points: result.earned_points,
-          total_points: result.total_points,
-          details: result.details,
-          finished_at: result.finished_at,
-        });
-      } else {
-        callback?.({
-          success: true,
-          message: "Quiz submitted successfully. Results will be available from your teacher.",
-          finished_at: result.finished_at,
-        });
+
+      // If teacher has already ended the quiz, release final results immediately.
+      if (session?.status === "ended") {
+        // Make sure final score exists even if session ended right before this request.
+        let finalResults = buildFinalResults();
+        if (!finalResults) {
+          try {
+            stateManager.finishQuiz(socket.sessionId, user.id);
+          } catch (e) {
+            // If already finished or cannot be finished again, we'll still try a direct calculation.
+          }
+          finalResults = buildFinalResults(true);
+        }
+
+        if (finalResults) {
+          return callback?.({
+            success: true,
+            results_released: true,
+            ...finalResults,
+            message: "Quiz ended. Here are your final results.",
+          });
+        }
       }
+
+      callback?.({
+        success: true,
+        results_pending: true,
+        message: "Quiz submitted successfully. Results will be visible after your teacher ends the quiz.",
+        finished_at: result.finished_at,
+      });
       
     } catch (error) {
       console.error(`❌ Error finishing quiz:`, error);
@@ -284,11 +299,34 @@ function studentHandlers(io, socket) {
         return callback?.({ success: false, error: "Not in a session" });
       }
       
-      const recovered = stateManager.recoverStudentState(socket.sessionId, user.id);
-      
+      let recovered = stateManager.recoverStudentState(socket.sessionId, user.id);
+      let finalResults = null;
+
+      if (recovered.session?.status === "ended") {
+        // Guarantee a finalized state after teacher ends the quiz.
+        if (recovered.state?.status !== "finished" && recovered.state?.status !== "kicked") {
+          try {
+            stateManager.finishQuiz(socket.sessionId, user.id);
+            recovered = stateManager.recoverStudentState(socket.sessionId, user.id);
+          } catch (e) {
+            // Continue and attempt score calculation from available answers.
+          }
+        }
+
+        finalResults = buildFinalResults(true);
+
+        if (finalResults) {
+          finalResults = {
+            ...finalResults,
+            message: "Quiz ended by teacher",
+          };
+        }
+      }
+
       callback?.({
         success: true,
         ...recovered,
+        final_results: finalResults,
       });
       
     } catch (error) {

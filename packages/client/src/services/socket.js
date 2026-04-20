@@ -127,9 +127,29 @@ function setupConnectionEvents() {
       socket.emit('room:join', { sessionId: quizStore.sessionId });
       // Then request state sync
       console.log('🔄 Requesting state sync for active session...');
-      socket.emit('student:sync-state', {}, (response) => {
+      socket.emit('student:sync-state', {}, async (response) => {
         if (response?.success) {
           console.log('✅ State synced with server');
+
+          // If teacher already ended the session while we were disconnected,
+          // immediately transition to final results.
+          if (response.session?.status === 'ended' && response.final_results) {
+            await quizStore.endQuiz({
+              ...response.final_results,
+              message: response.final_results.message || 'Quiz ended by teacher. Here are your final results.',
+            });
+            return;
+          }
+
+          if (response.session?.status === 'ended') {
+            await quizStore.markSubmitted(
+              'Quiz ended by teacher. Final results are loading.',
+              null,
+              'ended'
+            );
+            return;
+          }
+
           // Only restore from IndexedDB if current in-memory state is missing questions
           // (i.e., actual recovery scenario). Don't overwrite valid in-memory state.
           const currentState = useQuizStore.getState();
@@ -248,7 +268,44 @@ function setupQuizEvents() {
   // Quiz ended by teacher
   socket.on('quiz:ended', async ({ timestamp, message, results }) => {
     console.log('🏁 Quiz ended:', message);
-    await quizStore().endQuiz(results || null);
+    const store = quizStore();
+
+    if (results) {
+      await store.endQuiz({
+        ...results,
+        message: results.message || message,
+      });
+      return;
+    }
+
+    // If end event doesn't include inline results, fetch latest state.
+    try {
+      const syncResponse = await emit('student:sync-state', {});
+      if (syncResponse?.final_results) {
+        await store.endQuiz({
+          ...syncResponse.final_results,
+          message: syncResponse.final_results.message || message,
+        });
+        return;
+      }
+
+      // Keep student in submitted state instead of showing incorrect fallback scores.
+      await store.markSubmitted(
+        message || 'Quiz ended by teacher. Final results are being prepared.',
+        null,
+        'ended'
+      );
+      return;
+    } catch (error) {
+      console.warn('⚠️ Could not fetch final results on quiz end:', error?.message || error);
+
+      await store.markSubmitted(
+        message || 'Quiz ended by teacher. Please wait while final results load.',
+        null,
+        'ended'
+      );
+      return;
+    }
   });
 
   // Kicked from session
@@ -534,7 +591,8 @@ export async function navigateToQuestion(questionIndex) {
 
 /**
  * Finish and submit the quiz
- * @returns {Promise} Results from server
+ * Results are released after teacher ends the quiz.
+ * @returns {Promise} Submit acknowledgement or final results
  */
 export async function finishQuiz() {
   // Prevent last-answer loss by waiting for in-flight submissions (e.g., textarea blur save).
@@ -551,16 +609,26 @@ export async function finishQuiz() {
     socket.emit('student:finish-quiz', {}, async (response) => {
       if (response?.success) {
         const quizStore = useQuizStore.getState();
-        await quizStore.endQuiz({
-          score: response.score,
-          correct: response.correct,
-          total: response.total,
-          earned_points: response.earned_points,
-          total_points: response.total_points,
-          details: response.details,
-          finished_at: response.finished_at,
-          message: response.message,
-        });
+
+        // Strict gate: never show results until teacher/session explicitly releases them.
+        if (response.results_released === true) {
+          await quizStore.endQuiz({
+            score: response.score,
+            correct: response.correct,
+            total: response.total,
+            earned_points: response.earned_points,
+            total_points: response.total_points,
+            details: response.details,
+            finished_at: response.finished_at,
+            message: response.message,
+          });
+        } else {
+          await quizStore.markSubmitted(
+            response.message || 'Quiz submitted successfully. Waiting for your teacher to end the quiz.',
+            response.finished_at || null
+          );
+        }
+
         resolve(response);
       } else {
         reject(new Error(response?.error || 'Failed to finish quiz'));

@@ -94,6 +94,33 @@ function getLiveStats(sessionId) {
  */
 function teacherHandlers(io, socket) {
   const user = socket.user;
+
+  const releaseResultsToConnectedStudents = (sessionId, timestamp, message) => {
+    const studentStates = all(
+      "SELECT student_id FROM student_states WHERE session_id = ? AND status != 'kicked'",
+      [sessionId]
+    );
+
+    for (const student of studentStates) {
+      const results = stateManager.getFinalResults(sessionId, student.student_id, {
+        allowUnfinished: true,
+      });
+      const studentSocketId = getSocketByUserId(student.student_id);
+
+      if (!results || !studentSocketId) {
+        continue;
+      }
+
+      io.to(studentSocketId).emit("quiz:ended", {
+        timestamp,
+        message,
+        results: {
+          ...results,
+          message,
+        },
+      });
+    }
+  };
   
   // ============================================
   // teacher:create-session - Create a new quiz session
@@ -370,12 +397,8 @@ function teacherHandlers(io, socket) {
           console.error(`Error finishing student ${student.student_id}:`, e);
         }
       }
-      
-      // Notify all students
-      io.to(`session:${sessionId}`).emit("quiz:ended", {
-        timestamp: now,
-        message: "Quiz has ended",
-      });
+
+      releaseResultsToConnectedStudents(sessionId, now, "Quiz has ended");
       
       // Stop stats updates
       if (statsIntervals.has(sessionId)) {

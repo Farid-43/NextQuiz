@@ -31,11 +31,8 @@ function Quiz() {
   const status = useQuizStore((s) => s.status);
   const startedAt = useQuizStore((s) => s.startedAt);
   const timeLimit = useQuizStore((s) => s.timeLimit);
-  const results = useQuizStore((s) => s.results);
+  const submissionInfo = useQuizStore((s) => s.results);
   
-  // Quiz store actions
-  const endQuiz = useQuizStore((s) => s.endQuiz);
-
   // Computed values
   const currentQuestion = useMemo(() => questions[currentIndex], [questions, currentIndex]);
   const answeredCount = useMemo(() => Object.keys(answers).length, [answers]);
@@ -97,13 +94,13 @@ function Quiz() {
     }
   }, [status, session, questions.length, navigate]);
 
-  // Navigate to results when quiz is finished.
-  // Teacher-triggered end events may not include a result object.
+  // Navigate to results when the teacher has released them or when the
+  // session is known to be ended and the results screen can finalize loading.
   useEffect(() => {
-    if (status === 'finished') {
+    if (status === 'finished' || (status === 'submitted' && session?.status === 'ended')) {
       navigate('/results');
     }
-  }, [status, navigate]);
+  }, [status, session?.status, navigate]);
 
   // Handle answer submission
   const handleAnswer = useCallback(async (answer) => {
@@ -163,20 +160,13 @@ function Quiz() {
       await socketFinishQuiz();
     } catch (err) {
       console.error('Error finishing quiz:', err);
-      // Navigate anyway if offline - results will sync later
       if (!isConnected) {
-        await endQuiz({
-          score: 0,
-          correct: 0,
-          total: questions.length,
-          message: 'Submitted offline - results will sync when connected',
-        });
-        navigate('/results');
+        window.alert('You are offline. Reconnect to submit your quiz. Your answers are already saved.');
       } else {
         window.alert(err?.message || 'Could not submit quiz right now. Please try again.');
       }
     }
-  }, [questions.length, isConnected, endQuiz, navigate, finalizeCurrentAnswer]);
+  }, [questions.length, isConnected, finalizeCurrentAnswer]);
 
   // Handle time up (quiz-wide timer)
   const handleTimeUp = useCallback(async () => {
@@ -257,6 +247,23 @@ function Quiz() {
           <h2>⏸️ Quiz Paused</h2>
           <p>The teacher has paused the quiz.</p>
           <p>Your progress has been saved.</p>
+          <p className="answered-info">
+            Answered: {answeredCount} / {questions.length}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  // If submitted, wait until teacher ends the quiz to reveal final results
+  if (status === 'submitted') {
+    return (
+      <div className="quiz-waiting">
+        <ConnectionStatus />
+        <div className="waiting-card">
+          <h2>✅ Quiz Submitted</h2>
+          <p>Your answers were submitted successfully.</p>
+          <p>{submissionInfo?.message || 'Results will be visible after your teacher ends the quiz.'}</p>
           <p className="answered-info">
             Answered: {answeredCount} / {questions.length}
           </p>
