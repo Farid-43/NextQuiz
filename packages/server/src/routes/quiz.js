@@ -5,6 +5,8 @@ const { v4: uuidv4 } = require("uuid");
 const { run, get, all, saveDatabase } = require("../db");
 const { authenticateTeacher, authenticate, sessions } = require("./auth");
 const { getIO } = require("../index");
+const stateManager = require("../services/state-manager");
+const { getSocketByUserId } = require("../sockets");
 
 /**
  * Generate a 6-character alphanumeric session code
@@ -40,6 +42,37 @@ function generateUniqueSessionCode() {
  * Register quiz routes
  */
 async function quizRoutes(fastify, options) {
+  const releaseResultsToConnectedStudents = (sessionId, timestamp, message) => {
+    const io = getIO();
+    if (!io) {
+      return;
+    }
+
+    const studentStates = all(
+      "SELECT student_id FROM student_states WHERE session_id = ? AND status != 'kicked'",
+      [sessionId]
+    );
+
+    for (const student of studentStates) {
+      const results = stateManager.getFinalResults(sessionId, student.student_id, {
+        allowUnfinished: true,
+      });
+      const studentSocketId = getSocketByUserId(student.student_id);
+
+      if (!results || !studentSocketId) {
+        continue;
+      }
+
+      io.to(studentSocketId).emit("quiz:ended", {
+        timestamp,
+        message,
+        results: {
+          ...results,
+          message,
+        },
+      });
+    }
+  };
 
   // ============================================
   // POST /api/quiz - Create a new quiz
@@ -539,16 +572,24 @@ async function quizRoutes(fastify, options) {
             error: "Session is already ended",
           });
         }
+        const endedAt = Date.now();
         newStatus = "ended";
         updates.push("status = ?", "ended_at = ?");
-        params.push(newStatus, Date.now());
-        
-        // Also update all active student states to finished
-        run(
-          `UPDATE student_states SET status = 'finished', finished_at = ?
-           WHERE session_id = ? AND status = 'active'`,
-          [Date.now(), sessionId]
+        params.push(newStatus, endedAt);
+
+        // Auto-finish all active students with proper scoring details.
+        const activeStudents = all(
+          "SELECT student_id FROM student_states WHERE session_id = ? AND status = 'active'",
+          [sessionId]
         );
+
+        for (const student of activeStudents) {
+          try {
+            stateManager.finishQuiz(sessionId, student.student_id);
+          } catch (error) {
+            console.error(`❌ Failed to auto-finish student ${student.student_id}:`, error);
+          }
+        }
         break;
     }
 
@@ -579,10 +620,7 @@ async function quizRoutes(fastify, options) {
           });
           break;
         case 'end':
-          io.to(`session:${sessionId}`).emit('quiz:ended', {
-            timestamp: now,
-            message: 'Quiz ended by teacher',
-          });
+          releaseResultsToConnectedStudents(sessionId, now, 'Quiz ended by teacher');
           break;
       }
     }

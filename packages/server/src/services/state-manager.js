@@ -489,6 +489,39 @@ function calculateScore(sessionId, studentId, answers) {
 }
 
 /**
+ * Get final result payload for a student from persisted state.
+ * Optionally allows unfinished states so callers can release scores
+ * immediately after a teacher ends the session.
+ * @param {string} sessionId - The quiz session ID
+ * @param {number} studentId - The student's user ID
+ * @param {Object} options - Retrieval options
+ * @returns {Object|null} Final results payload or null
+ */
+function getFinalResults(sessionId, studentId, options = {}) {
+  const { allowUnfinished = false } = options;
+  const state = get(
+    "SELECT status, answers, finished_at FROM student_states WHERE session_id = ? AND student_id = ?",
+    [sessionId, studentId]
+  );
+
+  if (!state) {
+    return null;
+  }
+
+  if (!allowUnfinished && state.status !== "finished") {
+    return null;
+  }
+
+  const answers = JSON.parse(state.answers || "{}");
+  const result = calculateScore(sessionId, studentId, answers);
+
+  return {
+    ...result,
+    finished_at: state.finished_at || Date.now(),
+  };
+}
+
+/**
  * Update student status (for kick, etc.)
  * @param {string} sessionId - The quiz session ID
  * @param {number} studentId - The student's user ID
@@ -543,6 +576,7 @@ module.exports = {
   recoverStudentState,
   finishQuiz,
   calculateScore,
+  getFinalResults,
   updateStudentStatus,
   getSessionStudents,
 };

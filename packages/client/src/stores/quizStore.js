@@ -39,7 +39,7 @@ const useQuizStore = create((set, get) => ({
   // ============================================
   // Status & Timing
   // ============================================
-  status: 'idle',         // idle | waiting | active | paused | finished | kicked
+  status: 'idle',         // idle | waiting | active | paused | submitted | finished | kicked
   startedAt: null,        // Quiz start timestamp
   timeLimit: null,        // Time limit in seconds (null = no limit)
   timeRemaining: null,    // Remaining time (updated by timer)
@@ -286,11 +286,38 @@ const useQuizStore = create((set, get) => ({
   },
 
   /**
+   * Mark quiz as submitted and wait for teacher to release results
+   * @param {string|null} message - Optional status message to display
+   * @param {number|null} finishedAt - Submission timestamp
+   */
+  markSubmitted: async (message = null, finishedAt = null, sessionStatus = 'submitted') => {
+    const { session, results: existingResults } = get();
+
+    set({
+      session: session ? { ...session, status: sessionStatus } : session,
+      status: 'submitted',
+      results: message || finishedAt || existingResults
+        ? {
+            ...(existingResults || {}),
+            ...(message ? { message } : {}),
+            ...(finishedAt ? { finished_at: finishedAt } : {}),
+          }
+        : null,
+    });
+
+    await get().saveStateLocally();
+    console.log('📨 Quiz submitted. Waiting for teacher to end the quiz.');
+  },
+
+  /**
    * End quiz and show results
    * @param {Object} results - Results from server
    */
   endQuiz: async (results = null) => {
+    const { session } = get();
+
     set({
+      session: session ? { ...session, status: 'ended' } : session,
       status: 'finished',
       results,
     });
