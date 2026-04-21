@@ -14,13 +14,17 @@ const userToSocket = new Map();
 // Session subscriptions - track which sockets are in which quiz sessions
 const sessionSubscriptions = new Map(); // sessionId -> Set of socketIds
 
+function toUserKey(userId) {
+  return String(userId);
+}
+
 /**
  * Get socket ID for a specific user
  * @param {string} userId - The user's ID
  * @returns {string|null} Socket ID or null if not connected
  */
 function getSocketByUserId(userId) {
-  return userToSocket.get(userId) || null;
+  return userToSocket.get(toUserKey(userId)) || null;
 }
 
 /**
@@ -108,13 +112,14 @@ function initializeSockets(io) {
     socketToUser.set(socket.id, user);
     
     // Track user-to-socket mapping (handle reconnection - replace old socket)
-    const existingSocketId = userToSocket.get(user.id);
+    const userKey = toUserKey(user.id);
+    const existingSocketId = userToSocket.get(userKey);
     if (existingSocketId && existingSocketId !== socket.id) {
       // User reconnected with new socket, clean up old mapping
       socketToUser.delete(existingSocketId);
       console.log(`🔄 ${user.name} reconnected (old socket: ${existingSocketId})`);
     }
-    userToSocket.set(user.id, socket.id);
+    userToSocket.set(userKey, socket.id);
     
     // Send connection confirmation with user data
     socket.emit("connected", {
@@ -214,8 +219,9 @@ function initializeSockets(io) {
       socketToUser.delete(socket.id);
       
       // Only remove user-to-socket if this is the current socket for the user
-      if (userToSocket.get(user.id) === socket.id) {
-        userToSocket.delete(user.id);
+      const userKey = toUserKey(user.id);
+      if (userToSocket.get(userKey) === socket.id) {
+        userToSocket.delete(userKey);
       }
       
       // Clean up session subscriptions

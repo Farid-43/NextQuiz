@@ -1386,6 +1386,16 @@ tr:hover td {
   gap: 2px;
 }
 
+.student-illegal-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  font-size: 0.75em;
+  font-weight: 600;
+  color: #ff6b6b;
+}
+
 /* Student Status Badges */
 .student-status-badge {
   display: inline-flex;
@@ -1498,6 +1508,15 @@ tr:hover td {
 
 .btn-kick:hover {
   background: rgba(255, 68, 68, 0.15) !important;
+}
+
+.btn-unkick {
+  font-size: 1em !important;
+  padding: 4px 8px !important;
+}
+
+.btn-unkick:hover {
+  background: rgba(0, 200, 83, 0.15) !important;
 }
 
 /* Monitor Footer */

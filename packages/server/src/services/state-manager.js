@@ -545,7 +545,15 @@ function updateStudentStatus(sessionId, studentId, newStatus) {
  */
 function getSessionStudents(sessionId) {
   const students = all(
-    `SELECT ss.*, u.name, u.email
+    `SELECT ss.*, u.name, u.email,
+            (SELECT COUNT(*) FROM event_log el
+             WHERE el.session_id = ss.session_id
+               AND el.student_id = ss.student_id
+               AND el.event_type = 'STUDENT_ATTENTION_AWAY') as tab_switch_count,
+            (SELECT MAX(el.created_at) FROM event_log el
+             WHERE el.session_id = ss.session_id
+               AND el.student_id = ss.student_id
+               AND el.event_type = 'STUDENT_ATTENTION_AWAY') as last_tab_switch_at
      FROM student_states ss
      JOIN users u ON u.id = ss.student_id
      WHERE ss.session_id = ?`,
@@ -564,6 +572,9 @@ function getSessionStudents(sessionId) {
     started_at: s.started_at,
     finished_at: s.finished_at,
     last_activity: s.last_activity,
+    tab_switch_count: Number(s.tab_switch_count || 0),
+    last_tab_switch_at: s.last_tab_switch_at ? Number(s.last_tab_switch_at) : null,
+    illegal_action_detected: Number(s.tab_switch_count || 0) > 0,
   }));
 }
 

@@ -13,6 +13,28 @@ const stateManager = require("../services/state-manager");
 function studentHandlers(io, socket) {
   const user = socket.user;
 
+  const getAttentionSummary = (sessionId, studentId) => {
+    const summary = get(
+      `SELECT
+         (SELECT COUNT(*)
+          FROM event_log el
+          WHERE el.session_id = ?
+            AND el.student_id = ?
+            AND el.event_type = 'STUDENT_ATTENTION_AWAY') AS tab_switch_count,
+         (SELECT MAX(el.created_at)
+          FROM event_log el
+          WHERE el.session_id = ?
+            AND el.student_id = ?
+            AND el.event_type = 'STUDENT_ATTENTION_AWAY') AS last_tab_switch_at`,
+      [sessionId, studentId, sessionId, studentId]
+    );
+
+    return {
+      tabSwitchCount: Number(summary?.tab_switch_count || 0),
+      lastTabSwitchAt: summary?.last_tab_switch_at ? Number(summary.last_tab_switch_at) : null,
+    };
+  };
+
   const isResultReleaseEnabled = () => {
     if (!socket.sessionId) {
       return true;
@@ -212,6 +234,85 @@ function studentHandlers(io, socket) {
       
     } catch (error) {
       console.error(`❌ Error submitting answer:`, error);
+      callback?.({ success: false, error: error.message });
+    }
+  });
+
+  // ============================================
+  // student:attention-status - Student switched away/back to quiz tab
+  // ============================================
+  socket.on("student:attention-status", async ({ state, source, timestamp }, callback) => {
+    try {
+      if (!socket.sessionId) {
+        return callback?.({ success: false, error: "Not in a session" });
+      }
+
+      if (state !== "away" && state !== "back") {
+        return callback?.({ success: false, error: "Invalid attention state" });
+      }
+
+      const session = get(
+        "SELECT status FROM quiz_sessions WHERE id = ?",
+        [socket.sessionId]
+      );
+
+      if (!session || (session.status !== "active" && session.status !== "paused")) {
+        return callback?.({ success: true, ignored: true });
+      }
+
+      const studentState = get(
+        "SELECT status FROM student_states WHERE session_id = ? AND student_id = ?",
+        [socket.sessionId, user.id]
+      );
+
+      if (!studentState || studentState.status !== "active") {
+        return callback?.({ success: true, ignored: true });
+      }
+
+      const eventTime = Number(timestamp || Date.now());
+      const sourceName = source || "unknown";
+
+      // Keep last activity fresh when student attention changes.
+      run(
+        "UPDATE student_states SET last_activity = ? WHERE session_id = ? AND student_id = ?",
+        [eventTime, socket.sessionId, user.id]
+      );
+
+      const eventType = state === "away"
+        ? "STUDENT_ATTENTION_AWAY"
+        : "STUDENT_ATTENTION_BACK";
+
+      run(
+        `INSERT INTO event_log (event_type, session_id, student_id, payload, processed, created_at)
+         VALUES (?, ?, ?, ?, 1, ?)`,
+        [
+          eventType,
+          socket.sessionId,
+          user.id,
+          JSON.stringify({ state, source: sourceName, timestamp: eventTime }),
+          eventTime,
+        ]
+      );
+
+      const summary = getAttentionSummary(socket.sessionId, user.id);
+
+      io.to(`teacher:${socket.sessionId}`).emit("student:attention", {
+        studentId: user.id,
+        studentName: user.name,
+        state,
+        source: sourceName,
+        timestamp: eventTime,
+        tabSwitchCount: summary.tabSwitchCount,
+        lastAwayAt: summary.lastTabSwitchAt,
+      });
+
+      callback?.({
+        success: true,
+        tabSwitchCount: summary.tabSwitchCount,
+        lastAwayAt: summary.lastTabSwitchAt,
+      });
+    } catch (error) {
+      console.error(`❌ Error processing attention status:`, error);
       callback?.({ success: false, error: error.message });
     }
   });

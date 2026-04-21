@@ -170,6 +170,25 @@ export default function LiveMonitor() {
       // Stats update will handle the UI, but show a subtle indicator
     });
 
+    socket.on('student:attention', (data) => {
+      setStudents((prev) => prev.map((student) => {
+        if (student.id !== data.studentId) {
+          return student;
+        }
+
+        const currentCount = Number(student.tab_switch_count || 0);
+        const nextCount = Number(data.tabSwitchCount || currentCount);
+
+        return {
+          ...student,
+          tab_switch_count: Math.max(currentCount, nextCount),
+          last_tab_switch_at: data.lastAwayAt || student.last_tab_switch_at || null,
+          illegal_action_detected: Math.max(currentCount, nextCount) > 0,
+          last_activity: data.timestamp || student.last_activity,
+        };
+      }));
+    });
+
     // Student finished
     socket.on('student:finished', (data) => {
       setNotification({
@@ -191,6 +210,13 @@ export default function LiveMonitor() {
       setNotification({
         type: 'info',
         message: `${data.studentName} was removed`,
+      });
+    });
+
+    socket.on('student:unkicked', (data) => {
+      setNotification({
+        type: 'success',
+        message: `${data.studentName} was restored`,
       });
     });
 
@@ -293,6 +319,19 @@ export default function LiveMonitor() {
         prev.map(s => s.id === studentId ? { ...s, status: 'kicked' } : s)
       );
       setNotification({ type: 'info', message: `${studentName} was removed` });
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleUnkickStudent(studentId, studentName) {
+    if (!confirm(`Allow ${studentName} back into the quiz?`)) return;
+    try {
+      await api.post(`/api/quiz/session/${sessionId}/student/${studentId}/unkick`);
+      setStudents(prev =>
+        prev.map(s => s.id === studentId ? { ...s, status: 'active' } : s)
+      );
+      setNotification({ type: 'success', message: `${studentName} can continue now` });
     } catch (err) {
       setError(err.message);
     }
@@ -782,6 +821,11 @@ export default function LiveMonitor() {
                               {student.email}
                             </span>
                           )}
+                          {Number(student.tab_switch_count || 0) > 0 && (
+                            <span className="student-illegal-flag">
+                              ⚠ Illegal action detected ({student.tab_switch_count} tab switch{Number(student.tab_switch_count) > 1 ? 'es' : ''})
+                            </span>
+                          )}
                         </div>
                       </td>
                       <td>
@@ -817,7 +861,15 @@ export default function LiveMonitor() {
                         <span className="last-activity">{timeAgo(student.last_activity)}</span>
                       </td>
                       <td>
-                        {student.status !== 'finished' && student.status !== 'kicked' && (
+                        {student.status === 'kicked' ? (
+                          <button
+                            className="btn btn-ghost btn-sm btn-unkick"
+                            onClick={() => handleUnkickStudent(student.id, student.name)}
+                            title="Restore student"
+                          >
+                            🔓
+                          </button>
+                        ) : student.status !== 'finished' && (
                           <button
                             className="btn btn-ghost btn-sm btn-kick"
                             onClick={() => handleKickStudent(student.id, student.name)}

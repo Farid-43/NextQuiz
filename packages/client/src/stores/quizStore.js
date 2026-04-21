@@ -39,7 +39,7 @@ const useQuizStore = create((set, get) => ({
   // ============================================
   // Status & Timing
   // ============================================
-  status: 'idle',         // idle | waiting | active | paused | submitted | finished | kicked
+  status: 'idle',         // idle | waiting | active | paused | submitted | kicked | finished
   startedAt: null,        // Quiz start timestamp
   timeLimit: null,        // Time limit in seconds (null = no limit)
   timeRemaining: null,    // Remaining time (updated by timer)
@@ -334,48 +334,49 @@ const useQuizStore = create((set, get) => ({
    * @param {string} reason - Kick reason
    */
   kicked: async (reason) => {
-    const state = get();
-    const total = state.questions.length;
-    const totalPoints = state.questions.reduce((sum, q) => sum + (q.points || 0), 0);
-
-    let correct = 0;
-    let earnedPoints = 0;
-    state.questions.forEach((q) => {
-      const submitted = state.answers?.[q.id]?.answer;
-      if (submitted == null || submitted === '') {
-        return;
-      }
-
-      const isCorrect = String(submitted).toLowerCase().trim() ===
-        String(q.correct_answer || '').toLowerCase().trim();
-      if (isCorrect) {
-        correct += 1;
-        earnedPoints += (q.points || 0);
-      }
-    });
-
-    const percentage = totalPoints > 0 ? Math.round((earnedPoints / totalPoints) * 100) : 0;
+    const { session } = get();
 
     set({
-      // Use finished state so quiz page auto-redirects to /results.
-      status: 'finished',
+      session: session ? { ...session, status: 'kicked' } : session,
+      status: 'kicked',
       results: {
         kicked: true,
         reason,
-        total,
-        correct,
-        percentage,
-        score: percentage,
-        earned_points: earnedPoints,
-        total_points: totalPoints,
-        message: `You were removed by the teacher (${reason || 'No reason provided'}). Showing results based on submitted answers.`,
+        message: `You were removed by the teacher (${reason || 'No reason provided'}).`,
       },
     });
 
-    await clearQuizState();
-    await clearCurrentSession();
+    // Keep local progress intact so teacher can restore this student later.
+    await get().saveStateLocally();
     
     console.log('🚫 Kicked from quiz:', reason);
+  },
+
+  /**
+   * Restore a kicked student to quiz flow from frozen state
+   * @param {Object} payload - Resume metadata from server
+   * @param {string} payload.sessionStatus - Current session status
+   * @param {number|null} payload.remainingTime - Remaining time in seconds
+   */
+  unkick: async ({ sessionStatus = 'active', remainingTime = null } = {}) => {
+    const { session, timeRemaining } = get();
+
+    let nextStatus = 'active';
+    if (sessionStatus === 'paused') {
+      nextStatus = 'paused';
+    } else if (sessionStatus === 'waiting') {
+      nextStatus = 'waiting';
+    }
+
+    set({
+      session: session ? { ...session, status: sessionStatus } : session,
+      status: nextStatus,
+      timeRemaining: remainingTime ?? timeRemaining,
+      results: null,
+    });
+
+    await get().saveStateLocally();
+    console.log('✅ Student access restored by teacher');
   },
 
   // ============================================

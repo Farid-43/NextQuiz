@@ -150,6 +150,31 @@ function setupConnectionEvents() {
             return;
           }
 
+          if (response.state?.status === 'kicked') {
+            await quizStore.kicked('Removed by teacher');
+            return;
+          }
+
+          if (quizStore.status === 'kicked' && response.state?.status && response.state.status !== 'kicked') {
+            await quizStore.unkick({
+              sessionStatus: response.session?.status || 'active',
+            });
+          }
+
+          if (response.state?.current_index !== undefined) {
+            await quizStore.goToQuestion(response.state.current_index);
+          }
+
+          if (response.state?.answers) {
+            for (const [qId, ans] of Object.entries(response.state.answers)) {
+              quizStore.answers[qId] = {
+                answer: ans.answer || ans,
+                timestamp: ans.timestamp || Date.now(),
+                synced: true,
+              };
+            }
+          }
+
           // Only restore from IndexedDB if current in-memory state is missing questions
           // (i.e., actual recovery scenario). Don't overwrite valid in-memory state.
           const currentState = useQuizStore.getState();
@@ -312,6 +337,15 @@ function setupQuizEvents() {
   socket.on('session:kicked', async ({ reason, timestamp }) => {
     console.log('🚫 Kicked from session:', reason);
     await quizStore().kicked(reason);
+  });
+
+  // Restored by teacher after being kicked
+  socket.on('session:unkicked', async ({ sessionStatus, remainingTime }) => {
+    console.log('✅ Restored to session by teacher');
+    await quizStore().unkick({
+      sessionStatus: sessionStatus || 'active',
+      remainingTime: typeof remainingTime === 'number' ? remainingTime / 1000 : null,
+    });
   });
 
   // State synced from server
@@ -482,6 +516,9 @@ export async function joinSession(sessionCode) {
         // Check if quiz already started
         if (response.session.status === 'active') {
           await quizStore.startQuiz(response.session.started_at, response.session.settings?.timeLimit);
+        } else if (response.session.status === 'paused') {
+          await quizStore.startQuiz(response.session.started_at, response.session.settings?.timeLimit);
+          await quizStore.pauseQuiz();
         }
         
         resolve(response);
@@ -490,6 +527,25 @@ export async function joinSession(sessionCode) {
       }
     });
   });
+}
+
+/**
+ * Report whether student is actively on quiz tab or moved away
+ * @param {'away'|'back'} state - Attention state
+ * @param {string} source - Event source (visibility/blur/focus)
+ */
+export function reportAttentionStatus(state, source = 'visibility') {
+  if (!socket?.connected) {
+    return false;
+  }
+
+  socket.emit('student:attention-status', {
+    state,
+    source,
+    timestamp: Date.now(),
+  });
+
+  return true;
 }
 
 /**
@@ -748,6 +804,7 @@ export default {
   emit,
   emitWithFallback,
   joinSession,
+  reportAttentionStatus,
   submitAnswer,
   navigateToQuestion,
   finishQuiz,

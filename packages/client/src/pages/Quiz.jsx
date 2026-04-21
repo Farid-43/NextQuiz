@@ -2,12 +2,17 @@
 // Main quiz taking page
 // Step 16: Full integration with Zustand stores and Socket.io
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import ConnectionStatus from '../components/ConnectionStatus';
 import Question from '../components/Question';
 import Timer from '../components/Timer';
-import { navigateToQuestion, finishQuiz as socketFinishQuiz, submitAnswer } from '../services/socket';
+import {
+  navigateToQuestion,
+  finishQuiz as socketFinishQuiz,
+  reportAttentionStatus,
+  submitAnswer,
+} from '../services/socket';
 import useAuthStore from '../stores/authStore';
 import useConnectionStore from '../stores/connectionStore';
 import useQuizStore from '../stores/quizStore';
@@ -66,6 +71,7 @@ function Quiz() {
     () => currentIndex === questions.length - 1,
     [currentIndex, questions.length]
   );
+  const attentionStateRef = useRef('back');
 
   useEffect(() => {
     if (isCurrentQuestionShortAnswer) {
@@ -101,6 +107,58 @@ function Quiz() {
       navigate('/results');
     }
   }, [status, navigate]);
+
+  // Notify teacher immediately when student leaves/returns to quiz tab.
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') {
+      return undefined;
+    }
+
+    if (status !== 'active') {
+      attentionStateRef.current = 'back';
+      return undefined;
+    }
+
+    const markAway = (source) => {
+      if (attentionStateRef.current === 'away') return;
+      attentionStateRef.current = 'away';
+      reportAttentionStatus('away', source);
+    };
+
+    const markBack = (source) => {
+      if (attentionStateRef.current === 'back') return;
+      attentionStateRef.current = 'back';
+      reportAttentionStatus('back', source);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        markAway('tab-hidden');
+        return;
+      }
+      markBack('tab-visible');
+    };
+
+    const handleWindowBlur = () => {
+      markAway('window-blur');
+    };
+
+    const handleWindowFocus = () => {
+      if (document.visibilityState !== 'hidden') {
+        markBack('window-focus');
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('blur', handleWindowBlur);
+    window.addEventListener('focus', handleWindowFocus);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('blur', handleWindowBlur);
+      window.removeEventListener('focus', handleWindowFocus);
+    };
+  }, [status]);
 
   // Handle answer submission
   const handleAnswer = useCallback(async (answer) => {
@@ -295,6 +353,7 @@ function Quiz() {
         <div className="kicked-card">
           <h2>🚫 Removed from Quiz</h2>
           <p>You have been removed from this quiz session.</p>
+          <p>If your teacher restores access, this quiz will resume automatically from where you stopped.</p>
           <button onClick={() => navigate('/lobby')} className="back-btn">
             Back to Lobby
           </button>
