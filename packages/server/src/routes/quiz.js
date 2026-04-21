@@ -104,6 +104,47 @@ async function quizRoutes(fastify, options) {
     }
   };
 
+  const computeRemainingTime = (sessionRow) => {
+    if (!sessionRow?.settings || !sessionRow?.started_at) {
+      return null;
+    }
+
+    try {
+      const settings = JSON.parse(sessionRow.settings || "{}");
+      if (!settings.timeLimit) {
+        return null;
+      }
+
+      const elapsed = Date.now() - Number(sessionRow.started_at);
+      return Math.max(0, (settings.timeLimit * 1000) - elapsed);
+    } catch (error) {
+      return null;
+    }
+  };
+
+  const getStudentSyncState = (sessionId, studentId) => {
+    const state = get(
+      "SELECT current_index, answers FROM student_states WHERE session_id = ? AND student_id = ?",
+      [sessionId, studentId]
+    );
+
+    if (!state) {
+      return null;
+    }
+
+    let parsedAnswers = {};
+    try {
+      parsedAnswers = JSON.parse(state.answers || "{}");
+    } catch (error) {
+      parsedAnswers = {};
+    }
+
+    return {
+      current_index: Number(state.current_index || 0),
+      answers: parsedAnswers,
+    };
+  };
+
   // ============================================
   // POST /api/quiz - Create a new quiz
   // ============================================
@@ -464,6 +505,14 @@ async function quizRoutes(fastify, options) {
     const studentStates = all(
       `SELECT ss.student_id, ss.status, ss.current_index, ss.answers, ss.score,
               ss.started_at, ss.finished_at, ss.last_activity,
+              (SELECT COUNT(*) FROM event_log el
+               WHERE el.session_id = ss.session_id
+                 AND el.student_id = ss.student_id
+                 AND el.event_type = 'STUDENT_ATTENTION_AWAY') as tab_switch_count,
+              (SELECT MAX(el.created_at) FROM event_log el
+               WHERE el.session_id = ss.session_id
+                 AND el.student_id = ss.student_id
+                 AND el.event_type = 'STUDENT_ATTENTION_AWAY') as last_tab_switch_at,
               u.name as student_name, u.email as student_email
        FROM student_states ss
        JOIN users u ON u.id = ss.student_id
@@ -483,6 +532,9 @@ async function quizRoutes(fastify, options) {
       started_at: s.started_at,
       finished_at: s.finished_at,
       last_activity: s.last_activity,
+      tab_switch_count: Number(s.tab_switch_count || 0),
+      last_tab_switch_at: s.last_tab_switch_at ? Number(s.last_tab_switch_at) : null,
+      illegal_action_detected: Number(s.tab_switch_count || 0) > 0,
     }));
 
     // Get question count
@@ -703,7 +755,7 @@ async function quizRoutes(fastify, options) {
 
     // Check if student is in this session
     const studentState = get(
-      `SELECT ss.id, u.name, u.email
+      `SELECT ss.id, ss.status, u.name, u.email
        FROM student_states ss
        JOIN users u ON u.id = ss.student_id
        WHERE ss.session_id = ? AND ss.student_id = ?`,
@@ -717,16 +769,38 @@ async function quizRoutes(fastify, options) {
       });
     }
 
+    if (studentState.status === "kicked") {
+      return reply.code(400).send({
+        success: false,
+        error: "Student is already kicked",
+      });
+    }
+
     // Update student status to kicked
-    run(
-      "UPDATE student_states SET status = 'kicked' WHERE session_id = ? AND student_id = ?",
-      [sessionId, studentId]
-    );
+    stateManager.updateStudentStatus(sessionId, studentId, "kicked");
 
     console.log(`👢 Student kicked: ${studentState.name} (${studentState.email}) from session ${sessionId}`);
 
-    // TODO: Emit socket event to disconnect student (will be implemented in Step 10-11)
-    // This will be handled when Socket.io handlers are set up
+    const io = getIO();
+    if (io) {
+      const now = Date.now();
+      const kickReason = reason || "Removed by teacher";
+      const studentSocketId = getSocketByUserId(studentId);
+
+      if (studentSocketId) {
+        io.to(studentSocketId).emit("session:kicked", {
+          reason: kickReason,
+          timestamp: now,
+        });
+      }
+
+      io.to(`teacher:${sessionId}`).emit("student:kicked", {
+        studentId,
+        studentName: studentState.name,
+        reason: kickReason,
+        timestamp: now,
+      });
+    }
 
     return {
       success: true,
@@ -737,6 +811,106 @@ async function quizRoutes(fastify, options) {
         email: studentState.email,
         reason: reason || "Removed by teacher",
       },
+    };
+  });
+
+  // ============================================
+  // POST /api/quiz/session/:sessionId/student/:studentId/unkick - Restore kicked student
+  // ============================================
+  fastify.post("/session/:sessionId/student/:studentId/unkick", { preHandler: authenticateTeacher }, async (request, reply) => {
+    const { sessionId, studentId } = request.params;
+    const teacherId = request.user.id;
+
+    // Verify session belongs to teacher
+    const session = get(
+      `SELECT qs.id, qs.status, qs.settings, qs.started_at
+       FROM quiz_sessions qs
+       JOIN quizzes q ON q.id = qs.quiz_id
+       WHERE qs.id = ? AND q.teacher_id = ?`,
+      [sessionId, teacherId]
+    );
+
+    if (!session) {
+      return reply.code(404).send({
+        success: false,
+        error: "Session not found",
+      });
+    }
+
+    if (session.status === "ended") {
+      return reply.code(400).send({
+        success: false,
+        error: "Cannot unkick after session has ended",
+      });
+    }
+
+    // Check if student is in this session
+    const studentState = get(
+      `SELECT ss.id, ss.status, ss.current_index, u.name, u.email
+       FROM student_states ss
+       JOIN users u ON u.id = ss.student_id
+       WHERE ss.session_id = ? AND ss.student_id = ?`,
+      [sessionId, studentId]
+    );
+
+    if (!studentState) {
+      return reply.code(404).send({
+        success: false,
+        error: "Student not found in this session",
+      });
+    }
+
+    if (studentState.status !== "kicked") {
+      return reply.code(400).send({
+        success: false,
+        error: "Student is not kicked",
+      });
+    }
+
+    stateManager.updateStudentStatus(sessionId, studentId, "active");
+
+    const now = Date.now();
+    const remainingTime = computeRemainingTime(session);
+    const studentSyncState = getStudentSyncState(sessionId, studentId);
+
+    const io = getIO();
+    if (io) {
+      const studentSocketId = getSocketByUserId(studentId);
+
+      if (studentSocketId) {
+        io.to(studentSocketId).emit("session:unkicked", {
+          timestamp: now,
+          sessionStatus: session.status,
+          remainingTime,
+          message: "Teacher allowed you back into the quiz",
+        });
+
+        if (studentSyncState) {
+          io.to(studentSocketId).emit("state:synced", studentSyncState);
+        }
+      }
+
+      io.to(`teacher:${sessionId}`).emit("student:unkicked", {
+        studentId,
+        studentName: studentState.name,
+        timestamp: now,
+      });
+    }
+
+    console.log(`✅ Student un-kicked: ${studentState.name} (${studentState.email}) in session ${sessionId}`);
+
+    return {
+      success: true,
+      message: `Student ${studentState.name} restored to the session`,
+      unkicked: {
+        student_id: studentId,
+        name: studentState.name,
+        email: studentState.email,
+        status: "active",
+        resume_from_index: studentState.current_index,
+      },
+      session_status: session.status,
+      remaining_time: remainingTime,
     };
   });
 

@@ -609,6 +609,22 @@ describe("Test 6: Kick Student Functionality", () => {
     expect(Object.keys(state.answers)).toHaveLength(2); // progress saved
   });
 
+  it("should allow unkick and continue from frozen progress", () => {
+    stateManager.submitAnswer(session.sessionId, studentB.id, quiz.questions[0].id, "A");
+    stateManager.updateStudentStatus(session.sessionId, studentB.id, "kicked");
+
+    expect(() => {
+      stateManager.submitAnswer(session.sessionId, studentB.id, quiz.questions[1].id, "B");
+    }).toThrow();
+
+    stateManager.updateStudentStatus(session.sessionId, studentB.id, "active");
+    stateManager.submitAnswer(session.sessionId, studentB.id, quiz.questions[1].id, "B");
+
+    const state = stateManager.getStudentState(session.sessionId, studentB.id);
+    expect(state.status).toBe("active");
+    expect(Object.keys(state.answers)).toHaveLength(2);
+  });
+
   it("should not affect other students when one is kicked", () => {
     stateManager.submitAnswer(session.sessionId, studentA.id, quiz.questions[0].id, "A");
     stateManager.submitAnswer(session.sessionId, studentC.id, quiz.questions[0].id, "C");

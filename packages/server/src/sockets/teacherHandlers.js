@@ -82,6 +82,9 @@ function getLiveStats(sessionId) {
       total_questions: s.total_questions,
       score: s.score,
       last_activity: s.last_activity,
+      tab_switch_count: Number(s.tab_switch_count || 0),
+      last_tab_switch_at: s.last_tab_switch_at || null,
+      illegal_action_detected: !!s.illegal_action_detected,
     })),
     timestamp: Date.now(),
   };
@@ -156,6 +159,47 @@ function teacherHandlers(io, socket) {
     } catch (error) {
       return true;
     }
+  };
+
+  const computeRemainingTime = (session) => {
+    if (!session?.settings || !session?.started_at) {
+      return null;
+    }
+
+    try {
+      const settings = JSON.parse(session.settings || "{}");
+      if (!settings.timeLimit) {
+        return null;
+      }
+
+      const elapsed = Date.now() - Number(session.started_at);
+      return Math.max(0, (settings.timeLimit * 1000) - elapsed);
+    } catch (error) {
+      return null;
+    }
+  };
+
+  const getStudentSyncState = (sessionId, studentId) => {
+    const state = get(
+      "SELECT current_index, answers FROM student_states WHERE session_id = ? AND student_id = ?",
+      [sessionId, studentId]
+    );
+
+    if (!state) {
+      return null;
+    }
+
+    let parsedAnswers = {};
+    try {
+      parsedAnswers = JSON.parse(state.answers || "{}");
+    } catch (error) {
+      parsedAnswers = {};
+    }
+
+    return {
+      current_index: Number(state.current_index || 0),
+      answers: parsedAnswers,
+    };
   };
   
   // ============================================
@@ -500,6 +544,10 @@ function teacherHandlers(io, socket) {
       if (!studentState) {
         return callback?.({ success: false, error: "Student not in session" });
       }
+
+      if (studentState.status === "kicked") {
+        return callback?.({ success: false, error: "Student is already kicked" });
+      }
       
       // Update status
       stateManager.updateStudentStatus(sessionId, studentId, "kicked");
@@ -533,6 +581,91 @@ function teacherHandlers(io, socket) {
       
     } catch (error) {
       console.error(`❌ Error kicking student:`, error);
+      callback?.({ success: false, error: error.message });
+    }
+  });
+
+  // ============================================
+  // teacher:unkick-student - Restore kicked student
+  // ============================================
+  socket.on("teacher:unkick-student", async ({ sessionId, studentId }, callback) => {
+    try {
+      if (!sessionId || !studentId) {
+        return callback?.({ success: false, error: "Session ID and Student ID are required" });
+      }
+
+      const session = get(
+        `SELECT qs.id, qs.status, qs.settings, qs.started_at
+         FROM quiz_sessions qs
+         JOIN quizzes q ON q.id = qs.quiz_id
+         WHERE qs.id = ? AND q.teacher_id = ?`,
+        [sessionId, user.id]
+      );
+
+      if (!session) {
+        return callback?.({ success: false, error: "Session not found" });
+      }
+
+      if (session.status === "ended") {
+        return callback?.({ success: false, error: "Cannot unkick after session ended" });
+      }
+
+      const studentState = get(
+        `SELECT ss.status, u.name
+         FROM student_states ss
+         JOIN users u ON u.id = ss.student_id
+         WHERE ss.session_id = ? AND ss.student_id = ?`,
+        [sessionId, studentId]
+      );
+
+      if (!studentState) {
+        return callback?.({ success: false, error: "Student not in session" });
+      }
+
+      if (studentState.status !== "kicked") {
+        return callback?.({ success: false, error: "Student is not kicked" });
+      }
+
+      stateManager.updateStudentStatus(sessionId, studentId, "active");
+
+      const now = Date.now();
+      const remainingTime = computeRemainingTime(session);
+
+      const studentSocketId = getSocketByUserId(studentId);
+      if (studentSocketId) {
+        io.to(studentSocketId).emit("session:unkicked", {
+          timestamp: now,
+          sessionStatus: session.status,
+          remainingTime,
+          message: "Teacher allowed you back into the quiz",
+        });
+
+        const syncState = getStudentSyncState(sessionId, studentId);
+        if (syncState) {
+          io.to(studentSocketId).emit("state:synced", syncState);
+        }
+      }
+
+      io.to(`teacher:${sessionId}`).emit("student:unkicked", {
+        studentId,
+        studentName: studentState.name,
+        timestamp: now,
+      });
+
+      console.log(`✅ ${user.name} un-kicked ${studentState.name} in session ${sessionId}`);
+
+      callback?.({
+        success: true,
+        student: {
+          student_id: studentId,
+          name: studentState.name,
+          status: "active",
+        },
+        sessionStatus: session.status,
+        remainingTime,
+      });
+    } catch (error) {
+      console.error(`❌ Error un-kicking student:`, error);
       callback?.({ success: false, error: error.message });
     }
   });
