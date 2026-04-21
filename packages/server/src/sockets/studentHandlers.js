@@ -13,8 +13,34 @@ const stateManager = require("../services/state-manager");
 function studentHandlers(io, socket) {
   const user = socket.user;
 
+  const isResultReleaseEnabled = () => {
+    if (!socket.sessionId) {
+      return true;
+    }
+
+    const session = get(
+      "SELECT settings FROM quiz_sessions WHERE id = ?",
+      [socket.sessionId]
+    );
+
+    if (!session) {
+      return true;
+    }
+
+    try {
+      const settings = JSON.parse(session.settings || "{}");
+      return settings.showResults ?? true;
+    } catch (error) {
+      return true;
+    }
+  };
+
   // Build final results from persisted student state (used when quiz is ended).
   const buildFinalResults = (allowUnfinished = false) => {
+    if (!isResultReleaseEnabled()) {
+      return null;
+    }
+
     return stateManager.getFinalResults(socket.sessionId, user.id, {
       allowUnfinished,
     });
@@ -256,6 +282,16 @@ function studentHandlers(io, socket) {
 
       // If teacher has already ended the quiz, release final results immediately.
       if (session?.status === "ended") {
+        if (!isResultReleaseEnabled()) {
+          return callback?.({
+            success: true,
+            results_released: false,
+            results_pending: true,
+            message: "Quiz submitted. Your teacher has chosen to hide results.",
+            finished_at: result.finished_at,
+          });
+        }
+
         // Make sure final score exists even if session ended right before this request.
         let finalResults = buildFinalResults();
         if (!finalResults) {
@@ -275,6 +311,14 @@ function studentHandlers(io, socket) {
             message: "Quiz ended. Here are your final results.",
           });
         }
+
+        return callback?.({
+          success: true,
+          results_released: false,
+          results_pending: true,
+          message: "Quiz ended. Final results are not released yet.",
+          finished_at: result.finished_at,
+        });
       }
 
       callback?.({
@@ -303,6 +347,8 @@ function studentHandlers(io, socket) {
       let finalResults = null;
 
       if (recovered.session?.status === "ended") {
+        const resultReleaseEnabled = isResultReleaseEnabled();
+
         // Guarantee a finalized state after teacher ends the quiz.
         if (recovered.state?.status !== "finished" && recovered.state?.status !== "kicked") {
           try {
@@ -313,7 +359,9 @@ function studentHandlers(io, socket) {
           }
         }
 
-        finalResults = buildFinalResults(true);
+        if (resultReleaseEnabled) {
+          finalResults = buildFinalResults(true);
+        }
 
         if (finalResults) {
           finalResults = {
@@ -321,12 +369,20 @@ function studentHandlers(io, socket) {
             message: "Quiz ended by teacher",
           };
         }
+
+        return callback?.({
+          success: true,
+          ...recovered,
+          final_results: finalResults,
+          results_released: !!finalResults,
+        });
       }
 
       callback?.({
         success: true,
         ...recovered,
         final_results: finalResults,
+        results_released: !!finalResults,
       });
       
     } catch (error) {
