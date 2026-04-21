@@ -95,30 +95,66 @@ function getLiveStats(sessionId) {
 function teacherHandlers(io, socket) {
   const user = socket.user;
 
-  const releaseResultsToConnectedStudents = (sessionId, timestamp, message) => {
+  const releaseResultsToConnectedStudents = (sessionId, timestamp, message, { showResults = true } = {}) => {
     const studentStates = all(
       "SELECT student_id FROM student_states WHERE session_id = ? AND status != 'kicked'",
       [sessionId]
     );
 
     for (const student of studentStates) {
-      const results = stateManager.getFinalResults(sessionId, student.student_id, {
-        allowUnfinished: true,
-      });
       const studentSocketId = getSocketByUserId(student.student_id);
 
-      if (!results || !studentSocketId) {
+      if (!studentSocketId) {
         continue;
       }
 
-      io.to(studentSocketId).emit("quiz:ended", {
+      if (!showResults) {
+        io.to(studentSocketId).emit("quiz:ended", {
+          timestamp,
+          message,
+          resultsReleased: false,
+        });
+        continue;
+      }
+
+      const results = stateManager.getFinalResults(sessionId, student.student_id, {
+        allowUnfinished: true,
+      });
+
+      const payload = {
         timestamp,
         message,
-        results: {
+        resultsReleased: true,
+      };
+
+      if (results) {
+        payload.results = {
           ...results,
           message,
-        },
+        };
+      }
+
+      io.to(studentSocketId).emit("quiz:ended", {
+        ...payload,
       });
+    }
+  };
+
+  const shouldShowResultsToStudents = (sessionId) => {
+    const sessionRow = get(
+      "SELECT settings FROM quiz_sessions WHERE id = ?",
+      [sessionId]
+    );
+
+    if (!sessionRow) {
+      return true;
+    }
+
+    try {
+      const settings = JSON.parse(sessionRow.settings || "{}");
+      return settings.showResults ?? true;
+    } catch (error) {
+      return true;
     }
   };
   
@@ -398,7 +434,14 @@ function teacherHandlers(io, socket) {
         }
       }
 
-      releaseResultsToConnectedStudents(sessionId, now, "Quiz has ended");
+      const showResultsToStudents = shouldShowResultsToStudents(sessionId);
+      const endMessage = showResultsToStudents
+        ? "Quiz has ended"
+        : "Quiz has ended. Results are hidden by teacher.";
+
+      releaseResultsToConnectedStudents(sessionId, now, endMessage, {
+        showResults: showResultsToStudents,
+      });
       
       // Stop stats updates
       if (statsIntervals.has(sessionId)) {

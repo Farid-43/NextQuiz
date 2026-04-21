@@ -75,8 +75,7 @@ function Results() {
 
   const teacherEndedSession = session?.status === 'ended';
   const canShowResultsScreen = status === 'kicked'
-    || (status === 'finished' && teacherEndedSession)
-    || (status === 'submitted' && teacherEndedSession);
+    || status === 'finished';
 
   // Block premature result view until the teacher ends the session.
   useEffect(() => {
@@ -93,7 +92,13 @@ function Results() {
   // If the teacher has ended the quiz but this client only has a pending state,
   // fetch the released result payload and promote the store to "finished".
   useEffect(() => {
-    if (!isAuthenticated || status === 'kicked' || !teacherEndedSession || hasReleasedResults) {
+    if (
+      !isAuthenticated
+      || !canShowResultsScreen
+      || status === 'kicked'
+      || !teacherEndedSession
+      || hasReleasedResults
+    ) {
       return;
     }
 
@@ -136,7 +141,7 @@ function Results() {
     return () => {
       cancelled = true;
     };
-  }, [hasReleasedResults, isAuthenticated, status, teacherEndedSession, endQuiz, markSubmitted]);
+  }, [canShowResultsScreen, hasReleasedResults, isAuthenticated, status, teacherEndedSession, endQuiz, markSubmitted]);
 
   const handleBackToLobby = async () => {
     await resetQuiz();

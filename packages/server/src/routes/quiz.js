@@ -42,7 +42,7 @@ function generateUniqueSessionCode() {
  * Register quiz routes
  */
 async function quizRoutes(fastify, options) {
-  const releaseResultsToConnectedStudents = (sessionId, timestamp, message) => {
+  const releaseResultsToConnectedStudents = (sessionId, timestamp, message, { showResults = true } = {}) => {
     const io = getIO();
     if (!io) {
       return;
@@ -54,23 +54,53 @@ async function quizRoutes(fastify, options) {
     );
 
     for (const student of studentStates) {
-      const results = stateManager.getFinalResults(sessionId, student.student_id, {
-        allowUnfinished: true,
-      });
       const studentSocketId = getSocketByUserId(student.student_id);
 
-      if (!results || !studentSocketId) {
+      if (!studentSocketId) {
         continue;
       }
 
-      io.to(studentSocketId).emit("quiz:ended", {
+      if (!showResults) {
+        io.to(studentSocketId).emit("quiz:ended", {
+          timestamp,
+          message,
+          resultsReleased: false,
+        });
+        continue;
+      }
+
+      const results = stateManager.getFinalResults(sessionId, student.student_id, {
+        allowUnfinished: true,
+      });
+
+      const payload = {
         timestamp,
         message,
-        results: {
+        resultsReleased: true,
+      };
+
+      if (results) {
+        payload.results = {
           ...results,
           message,
-        },
+        };
+      }
+
+      io.to(studentSocketId).emit("quiz:ended", {
+        ...payload,
       });
+    }
+  };
+
+  const shouldShowResultsToStudents = (sessionSettings) => {
+    try {
+      const parsed = typeof sessionSettings === "string"
+        ? JSON.parse(sessionSettings || "{}")
+        : (sessionSettings || {});
+
+      return parsed.showResults ?? true;
+    } catch (error) {
+      return true;
     }
   };
 
@@ -620,7 +650,16 @@ async function quizRoutes(fastify, options) {
           });
           break;
         case 'end':
-          releaseResultsToConnectedStudents(sessionId, now, 'Quiz ended by teacher');
+          {
+            const showResultsToStudents = shouldShowResultsToStudents(session.settings);
+            const endMessage = showResultsToStudents
+              ? 'Quiz ended by teacher'
+              : 'Quiz ended by teacher. Results are hidden.';
+
+            releaseResultsToConnectedStudents(sessionId, now, endMessage, {
+              showResults: showResultsToStudents,
+            });
+          }
           break;
       }
     }

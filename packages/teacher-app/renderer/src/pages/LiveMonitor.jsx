@@ -1,5 +1,6 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { jsPDF } from 'jspdf';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import { io } from 'socket.io-client';
 import api from '../services/api';
 
@@ -11,6 +12,61 @@ const STATUS_CONFIG = {
   waiting: { label: 'Waiting', className: 'status-waiting', icon: '⏳' },
   paused: { label: 'Paused', className: 'status-paused', icon: '⏸️' },
 };
+
+function sanitizeFilePart(value, fallback = 'paper') {
+  const cleaned = String(value ?? '')
+    .trim()
+    .replace(/[^a-z0-9]+/gi, '_')
+    .replace(/^_+|_+$/g, '');
+  return cleaned || fallback;
+}
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function createSeededRandom(seedInput) {
+  let seed = 2166136261;
+  const input = String(seedInput ?? 'seed');
+
+  for (let i = 0; i < input.length; i += 1) {
+    seed ^= input.charCodeAt(i);
+    seed = Math.imul(seed, 16777619);
+  }
+
+  return () => {
+    seed += 0x6D2B79F5;
+    let t = seed;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function shuffleWithRandom(items, randomFn) {
+  const list = [...items];
+  for (let i = list.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(randomFn() * (i + 1));
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+}
+
+function normalizeOptionText(option) {
+  if (option == null) return '';
+  if (typeof option === 'string') return option;
+  if (typeof option === 'object') {
+    return String(option.text ?? option.label ?? '').trim();
+  }
+  return String(option);
+}
 
 export default function LiveMonitor() {
   const { sessionId } = useParams();
@@ -24,6 +80,10 @@ export default function LiveMonitor() {
   const [connected, setConnected] = useState(false);
   const [elapsedTime, setElapsedTime] = useState(0);
   const [notification, setNotification] = useState(null);
+  const [paperCount, setPaperCount] = useState(10);
+  const [paperVariants, setPaperVariants] = useState([]);
+  const [isGeneratingPapers, setIsGeneratingPapers] = useState(false);
+  const [isDownloadingAllPapers, setIsDownloadingAllPapers] = useState(false);
 
   const socketRef = useRef(null);
   const timerRef = useRef(null);
@@ -277,6 +337,182 @@ export default function LiveMonitor() {
     return `${Math.floor(seconds / 3600)}h ago`;
   }
 
+  const buildQuestionPaperPdf = useCallback((variant) => {
+    const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const pageHeight = doc.internal.pageSize.getHeight();
+    const margin = 14;
+    const contentWidth = pageWidth - (margin * 2);
+    const quizTitle = session?.quiz_title || 'Quiz';
+    const sessionCode = session?.session_code || 'SESSION';
+    const now = new Date();
+    let y = 16;
+
+    const ensureSpace = (requiredHeight = 14) => {
+      if (y + requiredHeight <= pageHeight - margin) {
+        return;
+      }
+      doc.addPage();
+      y = 16;
+    };
+
+    const addWrappedText = (text, x, maxWidth, fontSize = 11, lineHeight = 6) => {
+      doc.setFontSize(fontSize);
+      const lines = doc.splitTextToSize(String(text ?? ''), maxWidth);
+      doc.text(lines, x, y);
+      y += lines.length * lineHeight;
+    };
+
+    doc.setFillColor(230, 238, 255);
+    doc.roundedRect(margin, y - 6, contentWidth, 30, 3, 3, 'F');
+
+    doc.setFont('helvetica', 'bold');
+    addWrappedText(quizTitle, margin + 3, contentWidth - 6, 17, 8);
+
+    doc.setFont('helvetica', 'normal');
+    addWrappedText(
+      `Question Set ${variant.index} | Session: ${sessionCode}`,
+      margin + 3,
+      contentWidth - 6,
+      10,
+      5
+    );
+    addWrappedText(
+      `Generated: ${now.toLocaleDateString()} ${now.toLocaleTimeString()}`,
+      margin + 3,
+      contentWidth - 6,
+      9,
+      5
+    );
+
+    y += 3;
+    doc.setDrawColor(216, 225, 240);
+    doc.line(margin, y, pageWidth - margin, y);
+    y += 8;
+
+    variant.questions.forEach((question, qIndex) => {
+      ensureSpace(22);
+
+      const qType = String(question.type || 'multiple_choice');
+      const maxPoints = Number(question.points || 1);
+      const perQuestionTime = question.time_limit ? `${question.time_limit}s` : 'No per-question limit';
+
+      doc.setFont('helvetica', 'bold');
+      addWrappedText(`Q${qIndex + 1}. (${qType}) [${maxPoints} point${maxPoints > 1 ? 's' : ''}]`, margin, contentWidth, 11, 6);
+
+      doc.setFont('helvetica', 'normal');
+      addWrappedText(question.question_text || '(No question text)', margin + 2, contentWidth - 2, 11, 6);
+      addWrappedText(`Time: ${perQuestionTime}`, margin + 2, contentWidth - 2, 9, 5);
+
+      if (qType === 'short_answer') {
+        ensureSpace(16);
+        doc.setDrawColor(180, 190, 210);
+        for (let line = 0; line < 3; line += 1) {
+          const lineY = y + (line * 7);
+          doc.line(margin + 2, lineY, pageWidth - margin - 2, lineY);
+        }
+        y += 24;
+      } else {
+        let optionLines = [];
+
+        if (qType === 'true_false') {
+          optionLines = ['A) True', 'B) False'];
+        } else {
+          const rawOptions = Array.isArray(question.options) ? question.options : [];
+          optionLines = rawOptions
+            .map((opt, optIndex) => {
+              const label = String.fromCharCode(65 + optIndex);
+              const text = normalizeOptionText(opt);
+              return text ? `${label}) ${text}` : '';
+            })
+            .filter(Boolean);
+        }
+
+        optionLines.forEach((lineText) => {
+          ensureSpace(8);
+          doc.setFont('helvetica', 'normal');
+          addWrappedText(lineText, margin + 6, contentWidth - 6, 10, 5);
+        });
+
+        y += 3;
+      }
+    });
+
+    const safeQuizName = sanitizeFilePart(quizTitle, 'quiz');
+    const fileName = `${safeQuizName}-${sessionCode}-set-${String(variant.index).padStart(2, '0')}.pdf`;
+
+    return {
+      blob: doc.output('blob'),
+      fileName,
+    };
+  }, [session?.quiz_title, session?.session_code]);
+
+  const handleGenerateQuestionPapers = useCallback(async () => {
+    if (!session?.quiz_id) {
+      setError('Quiz information is not available for this session.');
+      return;
+    }
+
+    const requested = Number.parseInt(String(paperCount), 10);
+    const totalPapers = Number.isFinite(requested)
+      ? Math.min(Math.max(requested, 1), 100)
+      : 1;
+
+    setIsGeneratingPapers(true);
+    setError(null);
+
+    try {
+      const quizData = await api.get(`/api/quiz/${session.quiz_id}`);
+      const baseQuestions = [...(quizData?.quiz?.questions || [])]
+        .sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0));
+
+      if (baseQuestions.length === 0) {
+        setPaperVariants([]);
+        setNotification({ type: 'warning', message: 'No questions found to generate papers.' });
+        return;
+      }
+
+      const entropy = `${sessionId}-${Date.now()}-${Math.random()}`;
+      const variants = Array.from({ length: totalPapers }, (_, index) => {
+        const rng = createSeededRandom(`${entropy}-${index + 1}`);
+        return {
+          index: index + 1,
+          questions: shuffleWithRandom(baseQuestions, rng),
+        };
+      });
+
+      setPaperVariants(variants);
+      setPaperCount(totalPapers);
+      setNotification({ type: 'success', message: `${totalPapers} question paper set(s) generated.` });
+    } catch (err) {
+      setError(err.message || 'Failed to generate question papers.');
+    } finally {
+      setIsGeneratingPapers(false);
+    }
+  }, [paperCount, session?.quiz_id, sessionId]);
+
+  const handleDownloadPaper = useCallback((variant) => {
+    const { blob, fileName } = buildQuestionPaperPdf(variant);
+    downloadBlob(blob, fileName);
+  }, [buildQuestionPaperPdf]);
+
+  const handleDownloadAllPapers = useCallback(async () => {
+    if (!paperVariants.length) return;
+
+    setIsDownloadingAllPapers(true);
+    try {
+      for (const variant of paperVariants) {
+        const { blob, fileName } = buildQuestionPaperPdf(variant);
+        downloadBlob(blob, fileName);
+        // Small pause improves multi-download reliability in Electron shell.
+        // eslint-disable-next-line no-await-in-loop
+        await new Promise((resolve) => window.setTimeout(resolve, 180));
+      }
+    } finally {
+      setIsDownloadingAllPapers(false);
+    }
+  }, [paperVariants, buildQuestionPaperPdf]);
+
   // ---- Render ----
 
   if (loading) {
@@ -304,6 +540,7 @@ export default function LiveMonitor() {
   const isActive = sessionStatus === 'active';
   const isPaused = sessionStatus === 'paused';
   const isEnded = sessionStatus === 'ended';
+  const canGeneratePapers = !isWaiting;
 
   return (
     <div className="live-monitor">
@@ -398,6 +635,81 @@ export default function LiveMonitor() {
       )}
 
       {/* Stats Cards */}
+      {canGeneratePapers && (
+        <div className="card mt-4">
+          <div className="card-header">
+            <span className="card-title">🧾 Randomized Question Papers (PDF)</span>
+            <span className="text-muted">Generate printable shuffled sets for students</span>
+          </div>
+
+          <div style={{ padding: '14px 16px' }}>
+            <div style={{ display: 'flex', gap: '12px', alignItems: 'flex-end', flexWrap: 'wrap' }}>
+              <div className="form-group" style={{ marginBottom: 0, minWidth: '220px' }}>
+                <label className="form-label">How many random PDFs?</label>
+                <input
+                  type="number"
+                  className="form-input"
+                  min={1}
+                  max={100}
+                  value={paperCount}
+                  onChange={(e) => setPaperCount(e.target.value)}
+                />
+              </div>
+
+              <button
+                className="btn btn-primary"
+                disabled={isGeneratingPapers}
+                onClick={handleGenerateQuestionPapers}
+              >
+                {isGeneratingPapers ? 'Generating...' : 'Generate Papers'}
+              </button>
+
+              {paperVariants.length > 0 && (
+                <button
+                  className="btn btn-ghost"
+                  disabled={isDownloadingAllPapers}
+                  onClick={handleDownloadAllPapers}
+                >
+                  {isDownloadingAllPapers ? 'Downloading...' : 'Download All (Separate PDFs)'}
+                </button>
+              )}
+            </div>
+
+            {paperVariants.length > 0 && (
+              <div className="table-container" style={{ marginTop: '14px' }}>
+                <table>
+                  <thead>
+                    <tr>
+                      <th style={{ width: '90px' }}>Set</th>
+                      <th>Question Order</th>
+                      <th style={{ width: '150px' }}>Questions</th>
+                      <th style={{ width: '170px' }}>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {paperVariants.map((variant) => (
+                      <tr key={`paper-${variant.index}`}>
+                        <td>Set {variant.index}</td>
+                        <td className="text-muted">Shuffled uniquely for this set</td>
+                        <td>{variant.questions.length}</td>
+                        <td>
+                          <button
+                            className="btn btn-sm btn-primary"
+                            onClick={() => handleDownloadPaper(variant)}
+                          >
+                            Download PDF
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       <div className="monitor-stats grid grid-4">
         <div className="stat-card stat-card-total">
           <div className="stat-card-value">{stats?.totalStudents || students.length || 0}</div>

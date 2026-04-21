@@ -1,5 +1,6 @@
 import { DragDropContext, Draggable, Droppable } from '@hello-pangea/dnd';
-import { useEffect, useState } from 'react';
+import { jsPDF } from 'jspdf';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import ImportModal from '../components/ImportModal';
 import QuestionForm from '../components/QuestionForm';
@@ -16,6 +17,61 @@ const TYPE_LABELS = {
   true_false: 'T/F',
   short_answer: 'Short',
 };
+
+function sanitizeFilePart(value, fallback = 'paper') {
+  const cleaned = String(value ?? '')
+    .trim()
+    .replace(/[^a-z0-9]+/gi, '_')
+    .replace(/^_+|_+$/g, '');
+  return cleaned || fallback;
+}
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function createSeededRandom(seedInput) {
+  let seed = 2166136261;
+  const input = String(seedInput ?? 'seed');
+
+  for (let i = 0; i < input.length; i += 1) {
+    seed ^= input.charCodeAt(i);
+    seed = Math.imul(seed, 16777619);
+  }
+
+  return () => {
+    seed += 0x6D2B79F5;
+    let t = seed;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function shuffleWithRandom(items, randomFn) {
+  const list = [...items];
+  for (let i = list.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(randomFn() * (i + 1));
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+}
+
+function normalizeOptionText(option) {
+  if (option == null) return '';
+  if (typeof option === 'string') return option;
+  if (typeof option === 'object') {
+    return String(option.text ?? option.label ?? '').trim();
+  }
+  return String(option);
+}
 
 export default function QuizEditor() {
   const { id } = useParams();
@@ -40,6 +96,11 @@ export default function QuizEditor() {
   const [showQuestionForm, setShowQuestionForm] = useState(false);
   const [editingQuestion, setEditingQuestion] = useState(null);
   const [showImport, setShowImport] = useState(false);
+  const [showPdfGenerator, setShowPdfGenerator] = useState(false);
+  const [paperCount, setPaperCount] = useState(10);
+  const [paperVariants, setPaperVariants] = useState([]);
+  const [isGeneratingPapers, setIsGeneratingPapers] = useState(false);
+  const [isDownloadingAllPapers, setIsDownloadingAllPapers] = useState(false);
 
   useEffect(() => {
     if (id) {
@@ -192,6 +253,173 @@ export default function QuizEditor() {
     setSuccessMsg(`Imported ${data.imported} question(s)`);
   }
 
+  const buildQuestionPaperPdf = useCallback((variant) => {
+    const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const pageHeight = doc.internal.pageSize.getHeight();
+    const margin = 14;
+    const contentWidth = pageWidth - (margin * 2);
+    const quizTitle = quiz?.title || 'Quiz';
+    const now = new Date();
+    let y = 16;
+
+    const ensureSpace = (requiredHeight = 14) => {
+      if (y + requiredHeight <= pageHeight - margin) {
+        return;
+      }
+      doc.addPage();
+      y = 16;
+    };
+
+    const addWrappedText = (text, x, maxWidth, fontSize = 11, lineHeight = 6) => {
+      doc.setFontSize(fontSize);
+      const lines = doc.splitTextToSize(String(text ?? ''), maxWidth);
+      doc.text(lines, x, y);
+      y += lines.length * lineHeight;
+    };
+
+    doc.setFillColor(230, 238, 255);
+    doc.roundedRect(margin, y - 6, contentWidth, 30, 3, 3, 'F');
+
+    doc.setFont('helvetica', 'bold');
+    addWrappedText(quizTitle, margin + 3, contentWidth - 6, 17, 8);
+
+    doc.setFont('helvetica', 'normal');
+    addWrappedText(`Question Set ${variant.index}`, margin + 3, contentWidth - 6, 10, 5);
+    addWrappedText(
+      `Generated: ${now.toLocaleDateString()} ${now.toLocaleTimeString()}`,
+      margin + 3,
+      contentWidth - 6,
+      9,
+      5
+    );
+
+    y += 3;
+    doc.setDrawColor(216, 225, 240);
+    doc.line(margin, y, pageWidth - margin, y);
+    y += 8;
+
+    variant.questions.forEach((question, qIndex) => {
+      ensureSpace(22);
+
+      const qType = String(question.type || 'multiple_choice');
+      const maxPoints = Number(question.points || 1);
+      const perQuestionTime = question.time_limit ? `${question.time_limit}s` : 'No per-question limit';
+
+      doc.setFont('helvetica', 'bold');
+      addWrappedText(
+        `Q${qIndex + 1}. (${qType}) [${maxPoints} point${maxPoints > 1 ? 's' : ''}]`,
+        margin,
+        contentWidth,
+        11,
+        6
+      );
+
+      doc.setFont('helvetica', 'normal');
+      addWrappedText(question.question_text || '(No question text)', margin + 2, contentWidth - 2, 11, 6);
+      addWrappedText(`Time: ${perQuestionTime}`, margin + 2, contentWidth - 2, 9, 5);
+
+      if (qType === 'short_answer') {
+        ensureSpace(16);
+        doc.setDrawColor(180, 190, 210);
+        for (let line = 0; line < 3; line += 1) {
+          const lineY = y + (line * 7);
+          doc.line(margin + 2, lineY, pageWidth - margin - 2, lineY);
+        }
+        y += 24;
+      } else {
+        let optionLines = [];
+
+        if (qType === 'true_false') {
+          optionLines = ['A) True', 'B) False'];
+        } else {
+          const rawOptions = Array.isArray(question.options) ? question.options : [];
+          optionLines = rawOptions
+            .map((opt, optIndex) => {
+              const label = String.fromCharCode(65 + optIndex);
+              const text = normalizeOptionText(opt);
+              return text ? `${label}) ${text}` : '';
+            })
+            .filter(Boolean);
+        }
+
+        optionLines.forEach((lineText) => {
+          ensureSpace(8);
+          doc.setFont('helvetica', 'normal');
+          addWrappedText(lineText, margin + 6, contentWidth - 6, 10, 5);
+        });
+
+        y += 3;
+      }
+    });
+
+    const safeQuizName = sanitizeFilePart(quizTitle, 'quiz');
+    const fileName = `${safeQuizName}-set-${String(variant.index).padStart(2, '0')}.pdf`;
+
+    return {
+      blob: doc.output('blob'),
+      fileName,
+    };
+  }, [quiz?.title]);
+
+  const handleGenerateQuestionPapers = useCallback(async () => {
+    const requested = Number.parseInt(String(paperCount), 10);
+    const totalPapers = Number.isFinite(requested)
+      ? Math.min(Math.max(requested, 1), 100)
+      : 1;
+
+    if (!questions.length) {
+      setPaperVariants([]);
+      setError('No questions found to generate PDFs.');
+      return;
+    }
+
+    setIsGeneratingPapers(true);
+    setError(null);
+
+    try {
+      const baseQuestions = [...questions].sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0));
+      const entropy = `${id || 'quiz'}-${Date.now()}-${Math.random()}`;
+      const variants = Array.from({ length: totalPapers }, (_, index) => {
+        const rng = createSeededRandom(`${entropy}-${index + 1}`);
+        return {
+          index: index + 1,
+          questions: shuffleWithRandom(baseQuestions, rng),
+        };
+      });
+
+      setPaperVariants(variants);
+      setPaperCount(totalPapers);
+      setSuccessMsg(`${totalPapers} question paper set(s) generated.`);
+    } catch (err) {
+      setError(err.message || 'Failed to generate question papers.');
+    } finally {
+      setIsGeneratingPapers(false);
+    }
+  }, [id, paperCount, questions]);
+
+  const handleDownloadPaper = useCallback((variant) => {
+    const { blob, fileName } = buildQuestionPaperPdf(variant);
+    downloadBlob(blob, fileName);
+  }, [buildQuestionPaperPdf]);
+
+  const handleDownloadAllPapers = useCallback(async () => {
+    if (!paperVariants.length) return;
+
+    setIsDownloadingAllPapers(true);
+    try {
+      for (const variant of paperVariants) {
+        const { blob, fileName } = buildQuestionPaperPdf(variant);
+        downloadBlob(blob, fileName);
+        // Small pause improves multi-download reliability in Electron shell.
+        // eslint-disable-next-line no-await-in-loop
+        await new Promise((resolve) => window.setTimeout(resolve, 180));
+      }
+    } finally {
+      setIsDownloadingAllPapers(false);
+    }
+  }, [paperVariants, buildQuestionPaperPdf]);
+
   if (loading) {
     return (
       <div className="loading-screen">
@@ -292,15 +520,6 @@ export default function QuizEditor() {
             <label htmlFor="showResults" style={{ cursor: 'pointer' }}>Show Results to Students</label>
           </div>
 
-          <div className="form-group" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <input
-              type="checkbox"
-              id="allowBack"
-              checked={quiz.settings.allowBack}
-              onChange={(e) => updateSettings('allowBack', e.target.checked)}
-            />
-            <label htmlFor="allowBack" style={{ cursor: 'pointer' }}>Allow Going Back</label>
-          </div>
         </div>
       </div>
 
@@ -314,6 +533,9 @@ export default function QuizEditor() {
             <div className="actions">
               <button className="btn btn-ghost btn-sm" onClick={() => setShowImport(true)}>
                 📥 Import
+              </button>
+              <button className="btn btn-ghost btn-sm" onClick={() => setShowPdfGenerator(true)}>
+                🧾 Download PDF
               </button>
               <button className="btn btn-primary btn-sm" onClick={openAddQuestion}>
                 ➕ Add Question
@@ -439,6 +661,92 @@ export default function QuizEditor() {
           onImport={handleImportComplete}
           onClose={() => setShowImport(false)}
         />
+      )}
+
+      {/* Question Paper PDF Modal */}
+      {showPdfGenerator && (
+        <div className="modal-overlay" onClick={() => setShowPdfGenerator(false)}>
+          <div className="modal-content modal-lg" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2>🧾 Randomized Question Papers (PDF)</h2>
+              <button className="modal-close" onClick={() => setShowPdfGenerator(false)}>
+                &times;
+              </button>
+            </div>
+
+            <div className="modal-body">
+              <div style={{ display: 'flex', gap: '12px', alignItems: 'flex-end', flexWrap: 'wrap' }}>
+                <div className="form-group" style={{ marginBottom: 0, minWidth: '220px' }}>
+                  <label className="form-label">How many random PDFs?</label>
+                  <input
+                    type="number"
+                    className="form-input"
+                    min={1}
+                    max={100}
+                    value={paperCount}
+                    onChange={(e) => setPaperCount(e.target.value)}
+                  />
+                </div>
+
+                <button
+                  className="btn btn-primary"
+                  disabled={isGeneratingPapers}
+                  onClick={handleGenerateQuestionPapers}
+                >
+                  {isGeneratingPapers ? 'Generating...' : 'Generate Papers'}
+                </button>
+
+                {paperVariants.length > 0 && (
+                  <button
+                    className="btn btn-ghost"
+                    disabled={isDownloadingAllPapers}
+                    onClick={handleDownloadAllPapers}
+                  >
+                    {isDownloadingAllPapers ? 'Downloading...' : 'Download All (Separate PDFs)'}
+                  </button>
+                )}
+              </div>
+
+              {paperVariants.length > 0 && (
+                <div className="table-container" style={{ marginTop: '14px' }}>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th style={{ width: '90px' }}>Set</th>
+                        <th>Question Order</th>
+                        <th style={{ width: '150px' }}>Questions</th>
+                        <th style={{ width: '170px' }}>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {paperVariants.map((variant) => (
+                        <tr key={`paper-${variant.index}`}>
+                          <td>Set {variant.index}</td>
+                          <td className="text-muted">Shuffled uniquely for this set</td>
+                          <td>{variant.questions.length}</td>
+                          <td>
+                            <button
+                              className="btn btn-sm btn-primary"
+                              onClick={() => handleDownloadPaper(variant)}
+                            >
+                              Download PDF
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            <div className="modal-footer">
+              <button type="button" className="btn btn-ghost" onClick={() => setShowPdfGenerator(false)}>
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -32,6 +32,7 @@ function Quiz() {
   const startedAt = useQuizStore((s) => s.startedAt);
   const timeLimit = useQuizStore((s) => s.timeLimit);
   const submissionInfo = useQuizStore((s) => s.results);
+  const resetQuiz = useQuizStore((s) => s.reset);
   
   // Computed values
   const currentQuestion = useMemo(() => questions[currentIndex], [questions, currentIndex]);
@@ -94,13 +95,12 @@ function Quiz() {
     }
   }, [status, session, questions.length, navigate]);
 
-  // Navigate to results when the teacher has released them or when the
-  // session is known to be ended and the results screen can finalize loading.
+  // Navigate to results only when final results are released.
   useEffect(() => {
-    if (status === 'finished' || (status === 'submitted' && session?.status === 'ended')) {
+    if (status === 'finished') {
       navigate('/results');
     }
-  }, [status, session?.status, navigate]);
+  }, [status, navigate]);
 
   // Handle answer submission
   const handleAnswer = useCallback(async (answer) => {
@@ -174,6 +174,11 @@ function Quiz() {
     await finalizeCurrentAnswer();
     await socketFinishQuiz();
   }, [finalizeCurrentAnswer]);
+
+  const handleGoToLobby = useCallback(async () => {
+    await resetQuiz();
+    navigate('/lobby');
+  }, [resetQuiz, navigate]);
 
   // Per-question timer: auto-advance when individual question time expires
   const [questionStartTime, setQuestionStartTime] = useState(null);
@@ -257,6 +262,11 @@ function Quiz() {
 
   // If submitted, wait until teacher ends the quiz to reveal final results
   if (status === 'submitted') {
+    const resultsHiddenByTeacher =
+      session?.status === 'ended'
+      && (session?.settings?.showResults === false
+        || String(submissionInfo?.message || '').toLowerCase().includes('hidden'));
+
     return (
       <div className="quiz-waiting">
         <ConnectionStatus />
@@ -267,6 +277,12 @@ function Quiz() {
           <p className="answered-info">
             Answered: {answeredCount} / {questions.length}
           </p>
+
+          {resultsHiddenByTeacher && (
+            <button onClick={handleGoToLobby} className="back-btn">
+              Start New Quiz / Go to Lobby
+            </button>
+          )}
         </div>
       </div>
     );
