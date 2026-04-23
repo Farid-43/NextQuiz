@@ -192,14 +192,6 @@ export default function Dashboard() {
             <Link to="/quizzes" className="btn btn-ghost btn-block">
               📋 View All Quizzes
             </Link>
-            {window.electronAPI && (
-              <button
-                className="btn btn-ghost btn-block"
-                onClick={() => window.electronAPI.restartServer()}
-              >
-                🔄 Restart Server
-              </button>
-            )}
           </div>
         </div>
 
