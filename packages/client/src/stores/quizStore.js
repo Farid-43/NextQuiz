@@ -286,6 +286,29 @@ const useQuizStore = create((set, get) => ({
   },
 
   /**
+   * Update quiz time limit after teacher extends the session.
+   * @param {number} seconds - New total time limit in seconds
+   * @param {number|null} remainingSeconds - Optional updated remaining time
+   */
+  updateTimeLimit: async (seconds, remainingSeconds = null) => {
+    const nextLimit = Number(seconds);
+    if (!Number.isFinite(nextLimit) || nextLimit <= 0) {
+      return;
+    }
+
+    const nextRemaining = Number(remainingSeconds);
+
+    set({
+      timeLimit: nextLimit,
+      timeRemaining: Number.isFinite(nextRemaining) && nextRemaining >= 0
+        ? nextRemaining
+        : get().timeRemaining,
+    });
+
+    await get().saveStateLocally();
+  },
+
+  /**
    * Mark quiz as submitted and wait for teacher to release results
    * @param {string|null} message - Optional status message to display
    * @param {number|null} finishedAt - Submission timestamp

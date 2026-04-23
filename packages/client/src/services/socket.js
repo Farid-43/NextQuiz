@@ -377,7 +377,7 @@ function setupQuizEvents() {
     // Update time limit in store
     const store = quizStore();
     const currentRemaining = store.timeRemaining || 0;
-    store.updateTimeRemaining(currentRemaining + (additionalMinutes * 60));
+    store.updateTimeLimit(newTimeLimit, currentRemaining + (additionalMinutes * 60));
   });
 
   // Room joined confirmation
