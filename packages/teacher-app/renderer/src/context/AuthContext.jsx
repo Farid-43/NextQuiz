@@ -13,6 +13,17 @@ export function AuthProvider({ children }) {
     checkAuth();
   }, []);
 
+  useEffect(() => {
+    const handleAuthExpired = () => {
+      setAuthToken(null);
+      setUser(null);
+      setError('Session expired after server restart. Please log in again.');
+    };
+
+    window.addEventListener('nextquiz:auth-expired', handleAuthExpired);
+    return () => window.removeEventListener('nextquiz:auth-expired', handleAuthExpired);
+  }, []);
+
   async function checkAuth() {
     const token = getAuthToken();
     if (!token) {

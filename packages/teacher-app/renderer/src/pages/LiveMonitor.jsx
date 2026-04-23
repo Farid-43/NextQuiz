@@ -208,6 +208,17 @@ export default function LiveMonitor() {
       setSession(prev => prev ? { ...prev, status: data.status } : prev);
     });
 
+    socket.on('quiz:time-extended', (data) => {
+      if (!data?.newTimeLimit) return;
+      setSession(prev => prev ? {
+        ...prev,
+        settings: {
+          ...(prev.settings || {}),
+          timeLimit: data.newTimeLimit,
+        },
+      } : prev);
+    });
+
     return () => {
       socket.emit('teacher:unsubscribe-stats', { sessionId });
       socket.emit('room:leave', { sessionId });
@@ -324,6 +335,13 @@ export default function LiveMonitor() {
     if (!socketRef.current) return;
     socketRef.current.emit('teacher:extend-time', { sessionId, minutes }, (res) => {
       if (res?.success) {
+        setSession(prev => prev ? {
+          ...prev,
+          settings: {
+            ...(prev.settings || {}),
+            timeLimit: res.newTimeLimit,
+          },
+        } : prev);
         setNotification({ type: 'success', message: `Added ${minutes} minutes` });
       } else {
         setError(res?.error || 'Failed to extend time');

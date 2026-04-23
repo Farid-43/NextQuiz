@@ -11,14 +11,30 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
+  async function checkServerHealth() {
+    try {
+      const response = await fetch('http://localhost:3000/api/health', {
+        cache: 'no-store',
+      });
+      return response.ok;
+    } catch {
+      return false;
+    }
+  }
+
   const loadData = useCallback(async () => {
     try {
       // Load server info from Electron API
       if (window.electronAPI) {
         const ips = await window.electronAPI.getServerIPs();
         const status = await window.electronAPI.getServerStatus();
+        const healthOk = await checkServerHealth();
         setServerIPs(ips || []);
-        setServerStatus(status || { running: false, port: 3000 });
+        setServerStatus({
+          ...(status || { port: 3000 }),
+          running: Boolean(status?.running || healthOk),
+          port: status?.port || 3000,
+        });
       } else {
         // Running in browser (dev mode without Electron)
         setServerStatus({ running: true, port: 3000 });
@@ -29,11 +45,13 @@ export default function Dashboard() {
       try {
         const data = await api.get('/api/quiz');
         setQuizzes(data.quizzes || []);
+        setError(null);
       } catch (err) {
         console.warn('Failed to load quizzes:', err.message);
+        if (err.status !== 401) {
+          setError(err.message || 'Failed to load quizzes');
+        }
       }
-
-      setError(null);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -174,14 +192,6 @@ export default function Dashboard() {
             <Link to="/quizzes" className="btn btn-ghost btn-block">
               📋 View All Quizzes
             </Link>
-            {window.electronAPI && (
-              <button
-                className="btn btn-ghost btn-block"
-                onClick={() => window.electronAPI.restartServer()}
-              >
-                🔄 Restart Server
-              </button>
-            )}
           </div>
         </div>
 
