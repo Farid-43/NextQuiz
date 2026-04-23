@@ -55,11 +55,13 @@ function ProtectedRoute({ children }) {
   const { isAuthenticated, isLoading, restoreAuth, token, logout } = useAuthStore();
 
   useEffect(() => {
-    // Only restore from IndexedDB if not already authenticated
-    if (!isAuthenticated) {
+    // Hydrate auth on initial protected route load.
+    // Persisted localStorage can set isAuthenticated=true before IndexedDB
+    // restoration runs, while isLoading is still true.
+    if (isLoading) {
       restoreAuth();
     }
-  }, [isAuthenticated, restoreAuth]);
+  }, [isLoading, restoreAuth]);
 
   // Validate token against server on startup
   useEffect(() => {
