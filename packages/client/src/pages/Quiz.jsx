@@ -108,7 +108,7 @@ function Quiz() {
     }
   }, [status, navigate]);
 
-  // Notify teacher immediately when student leaves/returns to quiz tab.
+  // Notify teacher when the student actually leaves/returns to the quiz tab.
   useEffect(() => {
     if (typeof window === 'undefined' || typeof document === 'undefined') {
       return undefined;
@@ -139,24 +139,10 @@ function Quiz() {
       markBack('tab-visible');
     };
 
-    const handleWindowBlur = () => {
-      markAway('window-blur');
-    };
-
-    const handleWindowFocus = () => {
-      if (document.visibilityState !== 'hidden') {
-        markBack('window-focus');
-      }
-    };
-
     document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('blur', handleWindowBlur);
-    window.addEventListener('focus', handleWindowFocus);
 
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('blur', handleWindowBlur);
-      window.removeEventListener('focus', handleWindowFocus);
     };
   }, [status]);
 
