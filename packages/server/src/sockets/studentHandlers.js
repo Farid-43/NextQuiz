@@ -272,6 +272,10 @@ function studentHandlers(io, socket) {
       const eventTime = Number(timestamp || Date.now());
       const sourceName = source || "unknown";
 
+      if (state === "away" && sourceName === "window-blur") {
+        return callback?.({ success: true, ignored: true });
+      }
+
       // Keep last activity fresh when student attention changes.
       run(
         "UPDATE student_states SET last_activity = ? WHERE session_id = ? AND student_id = ?",

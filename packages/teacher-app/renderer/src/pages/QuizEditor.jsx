@@ -1,10 +1,10 @@
 import { DragDropContext, Draggable, Droppable } from '@hello-pangea/dnd';
-import { jsPDF } from 'jspdf';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import ImportModal from '../components/ImportModal';
 import QuestionForm from '../components/QuestionForm';
 import api from '../services/api';
+import { buildQuestionPaperPdf as createQuestionPaperPdf } from '../utils/questionPaperPdf';
 
 const TYPE_ICONS = {
   multiple_choice: '🔤',
@@ -17,14 +17,6 @@ const TYPE_LABELS = {
   true_false: 'T/F',
   short_answer: 'Short',
 };
-
-function sanitizeFilePart(value, fallback = 'paper') {
-  const cleaned = String(value ?? '')
-    .trim()
-    .replace(/[^a-z0-9]+/gi, '_')
-    .replace(/^_+|_+$/g, '');
-  return cleaned || fallback;
-}
 
 function downloadBlob(blob, filename) {
   const url = URL.createObjectURL(blob);
@@ -62,15 +54,6 @@ function shuffleWithRandom(items, randomFn) {
     [list[i], list[j]] = [list[j], list[i]];
   }
   return list;
-}
-
-function normalizeOptionText(option) {
-  if (option == null) return '';
-  if (typeof option === 'string') return option;
-  if (typeof option === 'object') {
-    return String(option.text ?? option.label ?? '').trim();
-  }
-  return String(option);
 }
 
 export default function QuizEditor() {
@@ -253,114 +236,11 @@ export default function QuizEditor() {
     setSuccessMsg(`Imported ${data.imported} question(s)`);
   }
 
-  const buildQuestionPaperPdf = useCallback((variant) => {
-    const doc = new jsPDF({ unit: 'mm', format: 'a4' });
-    const pageWidth = doc.internal.pageSize.getWidth();
-    const pageHeight = doc.internal.pageSize.getHeight();
-    const margin = 14;
-    const contentWidth = pageWidth - (margin * 2);
-    const quizTitle = quiz?.title || 'Quiz';
-    const now = new Date();
-    let y = 16;
-
-    const ensureSpace = (requiredHeight = 14) => {
-      if (y + requiredHeight <= pageHeight - margin) {
-        return;
-      }
-      doc.addPage();
-      y = 16;
-    };
-
-    const addWrappedText = (text, x, maxWidth, fontSize = 11, lineHeight = 6) => {
-      doc.setFontSize(fontSize);
-      const lines = doc.splitTextToSize(String(text ?? ''), maxWidth);
-      doc.text(lines, x, y);
-      y += lines.length * lineHeight;
-    };
-
-    doc.setFillColor(230, 238, 255);
-    doc.roundedRect(margin, y - 6, contentWidth, 30, 3, 3, 'F');
-
-    doc.setFont('helvetica', 'bold');
-    addWrappedText(quizTitle, margin + 3, contentWidth - 6, 17, 8);
-
-    doc.setFont('helvetica', 'normal');
-    addWrappedText(`Question Set ${variant.index}`, margin + 3, contentWidth - 6, 10, 5);
-    addWrappedText(
-      `Generated: ${now.toLocaleDateString()} ${now.toLocaleTimeString()}`,
-      margin + 3,
-      contentWidth - 6,
-      9,
-      5
-    );
-
-    y += 3;
-    doc.setDrawColor(216, 225, 240);
-    doc.line(margin, y, pageWidth - margin, y);
-    y += 8;
-
-    variant.questions.forEach((question, qIndex) => {
-      ensureSpace(22);
-
-      const qType = String(question.type || 'multiple_choice');
-      const maxPoints = Number(question.points || 1);
-      const perQuestionTime = question.time_limit ? `${question.time_limit}s` : 'No per-question limit';
-
-      doc.setFont('helvetica', 'bold');
-      addWrappedText(
-        `Q${qIndex + 1}. (${qType}) [${maxPoints} point${maxPoints > 1 ? 's' : ''}]`,
-        margin,
-        contentWidth,
-        11,
-        6
-      );
-
-      doc.setFont('helvetica', 'normal');
-      addWrappedText(question.question_text || '(No question text)', margin + 2, contentWidth - 2, 11, 6);
-      addWrappedText(`Time: ${perQuestionTime}`, margin + 2, contentWidth - 2, 9, 5);
-
-      if (qType === 'short_answer') {
-        ensureSpace(16);
-        doc.setDrawColor(180, 190, 210);
-        for (let line = 0; line < 3; line += 1) {
-          const lineY = y + (line * 7);
-          doc.line(margin + 2, lineY, pageWidth - margin - 2, lineY);
-        }
-        y += 24;
-      } else {
-        let optionLines = [];
-
-        if (qType === 'true_false') {
-          optionLines = ['A) True', 'B) False'];
-        } else {
-          const rawOptions = Array.isArray(question.options) ? question.options : [];
-          optionLines = rawOptions
-            .map((opt, optIndex) => {
-              const label = String.fromCharCode(65 + optIndex);
-              const text = normalizeOptionText(opt);
-              return text ? `${label}) ${text}` : '';
-            })
-            .filter(Boolean);
-        }
-
-        optionLines.forEach((lineText) => {
-          ensureSpace(8);
-          doc.setFont('helvetica', 'normal');
-          addWrappedText(lineText, margin + 6, contentWidth - 6, 10, 5);
-        });
-
-        y += 3;
-      }
-    });
-
-    const safeQuizName = sanitizeFilePart(quizTitle, 'quiz');
-    const fileName = `${safeQuizName}-set-${String(variant.index).padStart(2, '0')}.pdf`;
-
-    return {
-      blob: doc.output('blob'),
-      fileName,
-    };
-  }, [quiz?.title]);
+  const buildPdf = useCallback((variant) => createQuestionPaperPdf({
+    variant,
+    quizTitle: quiz?.title || 'Quiz',
+    quizSettings: quiz?.settings || {},
+  }), [quiz?.settings, quiz?.title]);
 
   const handleGenerateQuestionPapers = useCallback(async () => {
     const requested = Number.parseInt(String(paperCount), 10);
@@ -398,10 +278,14 @@ export default function QuizEditor() {
     }
   }, [id, paperCount, questions]);
 
-  const handleDownloadPaper = useCallback((variant) => {
-    const { blob, fileName } = buildQuestionPaperPdf(variant);
-    downloadBlob(blob, fileName);
-  }, [buildQuestionPaperPdf]);
+  const handleDownloadPaper = useCallback(async (variant) => {
+    try {
+      const { blob, fileName } = await buildPdf(variant);
+      downloadBlob(blob, fileName);
+    } catch (err) {
+      setError(err.message || 'Failed to download question paper.');
+    }
+  }, [buildPdf]);
 
   const handleDownloadAllPapers = useCallback(async () => {
     if (!paperVariants.length) return;
@@ -409,7 +293,7 @@ export default function QuizEditor() {
     setIsDownloadingAllPapers(true);
     try {
       for (const variant of paperVariants) {
-        const { blob, fileName } = buildQuestionPaperPdf(variant);
+        const { blob, fileName } = await buildPdf(variant);
         downloadBlob(blob, fileName);
         // Small pause improves multi-download reliability in Electron shell.
         // eslint-disable-next-line no-await-in-loop
@@ -418,7 +302,7 @@ export default function QuizEditor() {
     } finally {
       setIsDownloadingAllPapers(false);
     }
-  }, [paperVariants, buildQuestionPaperPdf]);
+  }, [paperVariants, buildPdf]);
 
   if (loading) {
     return (

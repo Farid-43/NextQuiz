@@ -1,8 +1,12 @@
-import { NavLink, Outlet } from 'react-router-dom';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
 export default function Layout() {
   const { user, logout } = useAuth();
+  const location = useLocation();
+  const quizzesLinkClass = ({ isActive }) => (
+    isActive && location.pathname !== '/quizzes/new' ? 'active' : ''
+  );
 
   return (
     <div className="app-layout">
@@ -19,7 +23,7 @@ export default function Layout() {
           <NavLink to="/" end>
             🏠 Dashboard
           </NavLink>
-          <NavLink to="/quizzes">
+          <NavLink to="/quizzes" className={quizzesLinkClass}>
             📝 Quizzes
           </NavLink>
           <NavLink to="/quizzes/new">

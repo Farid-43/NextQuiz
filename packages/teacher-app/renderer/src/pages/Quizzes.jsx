@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import api from '../services/api';
 
 export default function Quizzes() {
+  const navigate = useNavigate();
   const [quizzes, setQuizzes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -36,10 +37,9 @@ export default function Quizzes() {
   async function handleStartSession(quizId) {
     try {
       const data = await api.post(`/api/quiz/${quizId}/session`, {});
-      alert(`Session started! Code: ${data.session.session_code}`);
-      loadQuizzes();
+      navigate(`/monitor/${data.session.id}`);
     } catch (err) {
-      alert('Failed to start session: ' + err.message);
+      setError('Failed to start session: ' + err.message);
     }
   }
 
