@@ -27,6 +27,21 @@
 .results-header h1 {
   margin: 0;
   font-size: 2rem;
+  color: #ffffff;
+  text-shadow: 0 2px 8px rgba(25, 18, 55, 0.28);
+}
+
+.results-header .quiz-title {
+  margin: 0.4rem 0 0;
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 1.05rem;
+  font-weight: 600;
+  text-shadow: 0 1px 6px rgba(25, 18, 55, 0.24);
+}
+
+.results-header .quiz-title:last-of-type {
+  color: #f8fbff;
+  font-weight: 700;
 }
 
 .results-main {
