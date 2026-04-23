@@ -91,7 +91,6 @@ function Login() {
       <div className="login-container">
         <div className="login-header">
           <h1>🎯 NextQuiz</h1>
-          <p>Offline-first quiz system</p>
         </div>
 
         <div className="login-tabs">

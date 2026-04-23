@@ -251,11 +251,6 @@ function validateQuestions(questions) {
       if (lowerAnswer !== "true" && lowerAnswer !== "false") {
         addError("correct_answer", `True/false answer must be "true" or "false", got "${q.correct_answer}"`);
       }
-    } else if (q.type === "short_answer") {
-      // Must have a correct answer
-      if (!q.correct_answer) {
-        addError("correct_answer", "Short answer questions must have a correct answer");
-      }
     }
     
     if (errors.length > 0) {
@@ -321,7 +316,7 @@ function generateCSVTemplate() {
     "option_b", 
     "option_c",
     "option_d",
-    "correct_answer",
+    "correct_answer (required for mcq/true_false, optional for short_question)",
     "point (optional, default=1)",
     "time_limit (optional)"
   ];

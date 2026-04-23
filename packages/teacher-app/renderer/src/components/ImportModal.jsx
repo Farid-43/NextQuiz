@@ -149,8 +149,8 @@ export default function ImportModal({ quizId, onImport, onClose }) {
               <strong>File Format</strong>
               <p className="text-muted" style={{ fontSize: '0.85em', marginTop: '4px' }}>
                 Columns (in order): type (1=mcq,2=true/false,3=short_question), question,
-                option_a, option_b, option_c, option_d, correct_answer,
-                point (optional, default=1), time_limit (optional)
+                option_a, option_b, option_c, option_d, correct_answer (required for mcq/true-false,
+                optional for short_question), point (optional, default=1), time_limit (optional)
               </p>
             </div>
             <button className="btn btn-ghost btn-sm" onClick={downloadTemplate}>

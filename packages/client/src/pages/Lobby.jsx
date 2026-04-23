@@ -186,7 +186,7 @@ function Lobby() {
       </main>
 
       <footer className="lobby-footer">
-        <p>NextQuiz - Works offline, never loses your progress</p>
+        <p>NextQuiz-Never loses your progress</p>
       </footer>
     </div>
   );
