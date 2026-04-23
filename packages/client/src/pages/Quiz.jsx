@@ -366,10 +366,12 @@ function Quiz() {
       <header className="quiz-header">
         <div className="quiz-info">
           <h1>{quizTitle || 'Quiz'}</h1>
-          {session?.sessionCode && (
-            <span className="session-code">Code: {session.sessionCode}</span>
-          )}
-          <span className="session-code">Roll: {user?.roll_number || 'N/A'}</span>
+          <div className="session-details">
+            {session?.sessionCode && (
+              <span className="session-code">Code: {session.sessionCode}</span>
+            )}
+            <span className="session-code">Roll: {user?.roll_number || 'N/A'}</span>
+          </div>
         </div>
         <div className="quiz-timers">
           {timeLimit && (

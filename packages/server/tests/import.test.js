@@ -284,7 +284,7 @@ describe("Question Validation", () => {
     expect(invalid[0].errors[0]).toContain('must be "true" or "false"');
   });
 
-  it("should reject short answer with empty correct_answer", () => {
+  it("should accept short answer with empty correct_answer", () => {
     const { valid, invalid } = validateQuestions([
       {
         rowNumber: 2,
@@ -297,8 +297,8 @@ describe("Question Validation", () => {
       },
     ]);
 
-    expect(invalid).toHaveLength(1);
-    expect(invalid[0].errors[0]).toContain("must have a correct answer");
+    expect(valid).toHaveLength(1);
+    expect(invalid).toHaveLength(0);
   });
 
   it("should reject invalid question type", () => {
@@ -426,6 +426,18 @@ describe("CSV Template Generation", () => {
     const questions = parseCSV(Buffer.from(template));
 
     expect(questions).toHaveLength(0);
+  });
+
+  it("should allow imported short answer rows without correct_answer", () => {
+    const csv = `question,type,correct_answer
+"Explain photosynthesis",short_answer,`;
+
+    const questions = parseCSV(Buffer.from(csv));
+    const { valid, invalid } = validateQuestions(questions);
+
+    expect(questions[0].correct_answer).toBe("");
+    expect(valid).toHaveLength(1);
+    expect(invalid).toHaveLength(0);
   });
 
   it("should produce no rows to validate when parsed", () => {
