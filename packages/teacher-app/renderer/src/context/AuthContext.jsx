@@ -2,6 +2,28 @@ import { createContext, useContext, useState, useEffect, useCallback } from 'rea
 import api, { setAuthToken, getAuthToken } from '../services/api';
 
 const AuthContext = createContext(null);
+const SERVER_WAIT_TIMEOUT_MS = 12000;
+const SERVER_WAIT_INTERVAL_MS = 400;
+
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function waitForServer(timeoutMs = SERVER_WAIT_TIMEOUT_MS) {
+  const deadline = Date.now() + timeoutMs;
+
+  while (Date.now() < deadline) {
+    try {
+      await api.get('/api/health');
+      return true;
+    } catch (err) {
+      if (!err.isNetworkError && err.status !== 0 && err.status < 500) {
+        return true;
+      }
+      await delay(SERVER_WAIT_INTERVAL_MS);
+    }
+  }
+
+  return false;
+}
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
@@ -24,6 +46,18 @@ export function AuthProvider({ children }) {
     return () => window.removeEventListener('nextquiz:auth-expired', handleAuthExpired);
   }, []);
 
+  useEffect(() => {
+    if (!window.electronAPI?.onServerStatus) {
+      return undefined;
+    }
+
+    return window.electronAPI.onServerStatus((status) => {
+      if (status?.running && getAuthToken()) {
+        checkAuth();
+      }
+    });
+  }, []);
+
   async function checkAuth() {
     const token = getAuthToken();
     if (!token) {
@@ -32,6 +66,12 @@ export function AuthProvider({ children }) {
     }
 
     try {
+      const serverReady = await waitForServer();
+      if (!serverReady) {
+        console.warn('Auth check skipped: server is still starting.');
+        return;
+      }
+
       const data = await api.get('/api/auth/me');
       if (data.user && data.user.role === 'teacher') {
         setUser(data.user);
@@ -41,7 +81,9 @@ export function AuthProvider({ children }) {
       }
     } catch (err) {
       console.warn('Auth check failed:', err.message);
-      setAuthToken(null);
+      if (err.status === 401 || err.status === 403) {
+        setAuthToken(null);
+      }
     } finally {
       setLoading(false);
     }

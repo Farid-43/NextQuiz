@@ -151,6 +151,8 @@ function submitAnswer(sessionId, studentId, questionId, answer) {
   
   const now = Date.now();
   const answers = JSON.parse(state.answers || "{}");
+  const questionOrder = JSON.parse(state.question_order || "[]");
+  const currentIndex = Number(state.current_index || 0);
   
   // Log event FIRST (write-ahead logging)
   const eventId = logEvent("ANSWER_SUBMITTED", sessionId, studentId, {
@@ -164,11 +166,21 @@ function submitAnswer(sessionId, studentId, questionId, answer) {
     answer,
     timestamp: now,
   };
+
+  // If reconnect replay delivers answers before their navigate events,
+  // heal the server's current_index to the furthest contiguous answered question.
+  let healedCurrentIndex = currentIndex;
+  for (let i = 0; i < questionOrder.length; i++) {
+    if (!answers[questionOrder[i]]) {
+      break;
+    }
+    healedCurrentIndex = Math.max(healedCurrentIndex, i);
+  }
   
   // Update state
   run(
-    "UPDATE student_states SET answers = ?, last_activity = ? WHERE session_id = ? AND student_id = ?",
-    [JSON.stringify(answers), now, sessionId, studentId]
+    "UPDATE student_states SET answers = ?, current_index = ?, last_activity = ? WHERE session_id = ? AND student_id = ?",
+    [JSON.stringify(answers), healedCurrentIndex, now, sessionId, studentId]
   );
   
   // Mark event as processed
@@ -178,7 +190,122 @@ function submitAnswer(sessionId, studentId, questionId, answer) {
     questionId,
     answer,
     timestamp: now,
+    current_index: healedCurrentIndex,
     answers_count: Object.keys(answers).length,
+  };
+}
+
+function extractAnswerValue(answerEntry) {
+  if (answerEntry && typeof answerEntry === "object" && Object.prototype.hasOwnProperty.call(answerEntry, "answer")) {
+    return answerEntry.answer;
+  }
+
+  return answerEntry;
+}
+
+function syncRecoveredAnswers(sessionId, studentId, localAnswers = {}) {
+  const state = get(
+    "SELECT * FROM student_states WHERE session_id = ? AND student_id = ?",
+    [sessionId, studentId]
+  );
+
+  if (!state) {
+    throw new Error("Student state not found");
+  }
+
+  if (state.status === "kicked") {
+    const existingAnswers = JSON.parse(state.answers || "{}");
+    return {
+      changed: 0,
+      answers_count: Object.keys(existingAnswers).length,
+      timestamp: Date.now(),
+    };
+  }
+
+  const answers = JSON.parse(state.answers || "{}");
+  const questionOrder = JSON.parse(state.question_order || "[]");
+  const incomingCount = Object.keys(localAnswers || {}).length;
+  const existingCount = Object.keys(answers).length;
+  console.log(
+    `[Recovery] Student ${studentId} syncRecoveredAnswers start: status=${state.status}, incoming=${incomingCount}, existing=${existingCount}`
+  );
+  const orderedQuestionIds = [
+    ...questionOrder,
+    ...Object.keys(localAnswers || {}).filter((questionId) => !questionOrder.includes(questionId)),
+  ];
+
+  let changed = 0;
+  let latestTimestamp = Number(state.last_activity || Date.now());
+
+  for (const questionId of orderedQuestionIds) {
+    if (!Object.prototype.hasOwnProperty.call(localAnswers, questionId)) {
+      continue;
+    }
+
+    const rawEntry = localAnswers[questionId];
+    const rawValue = extractAnswerValue(rawEntry);
+    if (rawValue === undefined || rawValue === null) {
+      continue;
+    }
+
+    const answerValue = String(rawValue);
+    const existingValue = extractAnswerValue(answers[questionId]);
+    if (answers[questionId] && String(existingValue ?? "") === answerValue) {
+      continue;
+    }
+
+    const entryTimestamp = Number(rawEntry?.timestamp || Date.now());
+    const eventId = logEvent("ANSWER_RECOVERED", sessionId, studentId, {
+      questionId,
+      answer: answerValue,
+      timestamp: entryTimestamp,
+    });
+
+    answers[questionId] = {
+      answer: answerValue,
+      timestamp: entryTimestamp,
+    };
+    latestTimestamp = Math.max(latestTimestamp, entryTimestamp);
+    changed++;
+
+    markEventProcessed(eventId);
+  }
+
+  let healedCurrentIndex = Number(state.current_index || 0);
+  for (let i = 0; i < questionOrder.length; i++) {
+    if (!answers[questionOrder[i]]) {
+      break;
+    }
+    healedCurrentIndex = Math.max(healedCurrentIndex, i);
+  }
+
+  let recalculatedScore = null;
+  if (changed > 0) {
+    if (state.status === "finished") {
+      recalculatedScore = calculateScore(sessionId, studentId, answers).score;
+      run(
+        "UPDATE student_states SET answers = ?, current_index = ?, last_activity = ?, score = ? WHERE session_id = ? AND student_id = ?",
+        [JSON.stringify(answers), healedCurrentIndex, latestTimestamp, recalculatedScore, sessionId, studentId]
+      );
+    } else {
+      run(
+        "UPDATE student_states SET answers = ?, current_index = ?, last_activity = ? WHERE session_id = ? AND student_id = ?",
+        [JSON.stringify(answers), healedCurrentIndex, latestTimestamp, sessionId, studentId]
+      );
+    }
+  }
+
+  const finalCount = Object.keys(answers).length;
+  console.log(
+    `[Recovery] Student ${studentId} syncRecoveredAnswers done: changed=${changed}, final=${finalCount}, current_index=${healedCurrentIndex}${recalculatedScore !== null ? `, score=${recalculatedScore}` : ""}`
+  );
+
+  return {
+    changed,
+    answers_count: finalCount,
+    current_index: healedCurrentIndex,
+    timestamp: latestTimestamp,
+    score: recalculatedScore,
   };
 }
 
@@ -582,6 +709,7 @@ module.exports = {
   shuffleWithSeed,
   createStudentState,
   submitAnswer,
+  syncRecoveredAnswers,
   navigateQuestion,
   getStudentState,
   recoverStudentState,

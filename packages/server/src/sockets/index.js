@@ -141,9 +141,10 @@ function initializeSockets(io) {
      * Students join: session:${sessionId}
      * Teachers join: teacher:${sessionId}
      */
-    socket.on("room:join", ({ sessionId }) => {
+    socket.on("room:join", ({ sessionId }, callback) => {
       if (!sessionId) {
         socket.emit("error", { message: "Session ID is required" });
+        callback?.({ success: false, error: "Session ID is required" });
         return;
       }
       
@@ -170,6 +171,12 @@ function initializeSockets(io) {
       socket.sessionId = sessionId;
       
       socket.emit("room:joined", { 
+        sessionId,
+        room: user.role === "teacher" ? teacherRoom : studentRoom,
+      });
+
+      callback?.({
+        success: true,
         sessionId,
         room: user.role === "teacher" ? teacherRoom : studentRoom,
       });

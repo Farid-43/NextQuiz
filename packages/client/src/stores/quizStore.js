@@ -132,7 +132,7 @@ const useQuizStore = create((set, get) => ({
 
     // If offline, queue for later sync
     if (!isOnline) {
-      await queueAction('SUBMIT_ANSWER', {
+      await queueAction('student:submit-answer', {
         questionId,
         answer,
         timestamp: answerObj.timestamp,
@@ -157,6 +157,25 @@ const useQuizStore = create((set, get) => ({
           [questionId]: {
             ...answers[questionId],
             synced: true,
+          },
+        },
+      });
+    }
+  },
+
+  /**
+   * Mark an answer as unsynced/pending retry
+   * @param {string} questionId - Question ID
+   */
+  markAnswerUnsynced: (questionId) => {
+    const { answers } = get();
+    if (answers[questionId]) {
+      set({
+        answers: {
+          ...answers,
+          [questionId]: {
+            ...answers[questionId],
+            synced: false,
           },
         },
       });
