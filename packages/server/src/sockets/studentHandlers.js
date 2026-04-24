@@ -365,6 +365,28 @@ function studentHandlers(io, socket) {
       if (!socket.sessionId) {
         return callback?.({ success: false, error: "Not in a session" });
       }
+
+      if (data?.localAnswers && typeof data.localAnswers === "object") {
+        console.log(
+          `[Recovery] finish-quiz received localAnswers from ${user.name}: ${Object.keys(data.localAnswers).length}`
+        );
+        const synced = stateManager.syncRecoveredAnswers(
+          socket.sessionId,
+          user.id,
+          data.localAnswers
+        );
+
+        if (synced.changed > 0) {
+          io.to(`teacher:${socket.sessionId}`).emit("student:answered", {
+            studentId: user.id,
+            studentName: user.name,
+            questionId: null,
+            answersCount: synced.answers_count,
+            timestamp: synced.timestamp,
+            recovered: true,
+          });
+        }
+      }
       
       const result = stateManager.finishQuiz(socket.sessionId, user.id);
 
@@ -446,6 +468,28 @@ function studentHandlers(io, socket) {
     try {
       if (!socket.sessionId) {
         return callback?.({ success: false, error: "Not in a session" });
+      }
+
+      if (data?.localAnswers && typeof data.localAnswers === "object") {
+        console.log(
+          `[Recovery] sync-state received localAnswers from ${user.name}: ${Object.keys(data.localAnswers).length}`
+        );
+        const synced = stateManager.syncRecoveredAnswers(
+          socket.sessionId,
+          user.id,
+          data.localAnswers
+        );
+
+        if (synced.changed > 0) {
+          io.to(`teacher:${socket.sessionId}`).emit("student:answered", {
+            studentId: user.id,
+            studentName: user.name,
+            questionId: null,
+            answersCount: synced.answers_count,
+            timestamp: synced.timestamp,
+            recovered: true,
+          });
+        }
       }
       
       let recovered = stateManager.recoverStudentState(socket.sessionId, user.id);

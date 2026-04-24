@@ -260,6 +260,21 @@ export async function markAnswerSynced(questionId) {
 }
 
 /**
+ * Mark answer as pending/unsynced locally
+ * @param {string} questionId - Question ID
+ */
+export async function markAnswerUnsynced(questionId) {
+  const state = await getQuizState();
+  if (state && state.answers?.[questionId]) {
+    state.answers[questionId].synced = false;
+    await db.quizState.update(1, {
+      answers: state.answers,
+      savedAt: Date.now(),
+    });
+  }
+}
+
+/**
  * Update current question index
  * @param {number} index - New question index
  */
@@ -299,8 +314,8 @@ export async function queueAction(type, payload) {
   await db.pendingActions.add({
     type,
     payload,
-    timestamp: Date.now(),
-    synced: false,
+    timestamp: Number(payload?.timestamp || Date.now()),
+    synced: 0,
     attempts: 0,
   });
   console.log(`📤 Action queued: ${type}`);
@@ -310,20 +325,26 @@ export async function queueAction(type, payload) {
  * Get all pending (unsynced) actions
  */
 export async function getPendingActions() {
-  return await db.pendingActions
-    .where('synced')
-    .equals(0) // false stored as 0 in IndexedDB
-    .sortBy('timestamp');
+  const pending = (await db.pendingActions.toArray())
+    .filter((action) => action.synced !== true && action.synced !== 1);
+
+  // Preserve insertion order when multiple actions share the same millisecond timestamp.
+  return pending.sort((a, b) => {
+    const timeDiff = Number(a.timestamp || 0) - Number(b.timestamp || 0);
+    if (timeDiff !== 0) {
+      return timeDiff;
+    }
+
+    return Number(a.id || 0) - Number(b.id || 0);
+  });
 }
 
 /**
  * Get count of pending actions
  */
 export async function getPendingActionsCount() {
-  return await db.pendingActions
-    .where('synced')
-    .equals(0)
-    .count();
+  const pending = await getPendingActions();
+  return pending.length;
 }
 
 /**
@@ -331,7 +352,7 @@ export async function getPendingActionsCount() {
  * @param {number} id - Action ID
  */
 export async function markActionSynced(id) {
-  await db.pendingActions.update(id, { synced: true });
+  await db.pendingActions.update(id, { synced: 1 });
   console.log(`✅ Action ${id} marked as synced`);
 }
 
@@ -370,10 +391,13 @@ export async function removeFailedActions(maxAttempts = 5) {
  * Clear all synced actions (cleanup)
  */
 export async function clearSyncedActions() {
-  const count = await db.pendingActions
-    .where('synced')
-    .equals(1) // true stored as 1
-    .delete();
+  const syncedActionIds = (await db.pendingActions.toArray())
+    .filter((action) => action.synced === true || action.synced === 1)
+    .map((action) => action.id);
+  const count = syncedActionIds.length;
+  if (count > 0) {
+    await db.pendingActions.bulkDelete(syncedActionIds);
+  }
   console.log(`🗑️ Cleared ${count} synced actions`);
   return count;
 }
@@ -409,14 +433,15 @@ export async function processPendingActions(sendAction) {
       console.error(`Failed to sync action ${action.id}:`, error);
       await incrementActionAttempts(action.id);
       failed++;
+      break;
     }
   }
   
   // Cleanup synced actions
   await clearSyncedActions();
   
-  // Remove actions that failed too many times
-  await removeFailedActions();
+  // Never auto-delete failed actions here.
+  // Losing offline quiz answers is worse than retrying later.
   
   console.log(`📥 Sync complete: ${synced} synced, ${failed} failed`);
   return { synced, failed };

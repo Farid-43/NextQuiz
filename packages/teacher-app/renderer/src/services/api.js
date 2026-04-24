@@ -1,7 +1,23 @@
 // Teacher App API Service
-// Wraps fetch calls to the embedded server at localhost:3000
+// Uses Vite's proxy in development and the embedded server URL in production.
 
-const BASE_URL = 'http://localhost:3000';
+const DIRECT_SERVER_URL = 'http://localhost:3000';
+
+function getBaseUrl() {
+  if (typeof window === 'undefined') {
+    return DIRECT_SERVER_URL;
+  }
+
+  return window.location.protocol === 'file:' ? DIRECT_SERVER_URL : '';
+}
+
+function createNetworkError(error) {
+  const networkError = new Error('Server is not reachable yet');
+  networkError.status = 0;
+  networkError.isNetworkError = true;
+  networkError.cause = error;
+  return networkError;
+}
 
 let authToken = null;
 
@@ -47,7 +63,12 @@ async function request(method, path, body = null) {
     options.body = JSON.stringify(body);
   }
 
-  const response = await fetch(`${BASE_URL}${path}`, options);
+  let response;
+  try {
+    response = await fetch(`${getBaseUrl()}${path}`, options);
+  } catch (error) {
+    throw createNetworkError(error);
+  }
   
   const data = await response.json().catch(() => ({}));
 
@@ -86,7 +107,12 @@ async function uploadFile(path, file, fieldName = 'file') {
 
   options.body = formData;
 
-  const response = await fetch(`${BASE_URL}${path}`, options);
+  let response;
+  try {
+    response = await fetch(`${getBaseUrl()}${path}`, options);
+  } catch (error) {
+    throw createNetworkError(error);
+  }
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {

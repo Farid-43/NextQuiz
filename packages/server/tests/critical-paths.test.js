@@ -135,6 +135,20 @@ describe("Test 1: Power Failure Recovery", () => {
     expect(result.score).toBeLessThanOrEqual(100);
   });
 
+  it("should heal current question index from contiguous synced answers after reconnect", () => {
+    const state = stateManager.createStudentState(session.sessionId, studentA.id);
+    const order = state.question_order;
+
+    stateManager.submitAnswer(session.sessionId, studentA.id, order[0], "A");
+    stateManager.submitAnswer(session.sessionId, studentA.id, order[1], "B");
+    stateManager.submitAnswer(session.sessionId, studentA.id, order[2], "C");
+    stateManager.submitAnswer(session.sessionId, studentA.id, order[3], "D");
+
+    const recovered = stateManager.getStudentState(session.sessionId, studentA.id);
+    expect(Object.keys(recovered.answers)).toHaveLength(4);
+    expect(recovered.current_index).toBe(3);
+  });
+
   it("should show correct progress to teacher after recovery", () => {
     stateManager.createStudentState(session.sessionId, studentA.id);
     stateManager.createStudentState(session.sessionId, studentB.id);
@@ -208,7 +222,6 @@ describe("Test 2: Question Order Consistency (Seeded Random)", () => {
     stateManager.submitAnswer(session.sessionId, student.id, originalOrder[1], "B");
 
     // Sequential navigation only
-    stateManager.navigateQuestion(session.sessionId, student.id, 1);
     stateManager.navigateQuestion(session.sessionId, student.id, 2);
 
     // Order unchanged
