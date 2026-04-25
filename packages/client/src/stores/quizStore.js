@@ -13,6 +13,7 @@ import {
     saveCurrentSession,
     saveQuizState,
 } from '../db/index.js';
+import { preloadQuestionImages } from '../services/questionImageCache.js';
 
 /**
  * Quiz Store
@@ -90,6 +91,7 @@ const useQuizStore = create((set, get) => ({
    */
   setQuestions: async (questions, questionOrder = null) => {
     const order = questionOrder || questions.map((_, i) => i);
+    const sessionId = get().sessionId;
     
     set({
       questions,
@@ -98,6 +100,10 @@ const useQuizStore = create((set, get) => ({
 
     // Save full state to IndexedDB
     await get().saveStateLocally();
+
+    void preloadQuestionImages(questions, sessionId).catch((error) => {
+      console.warn('Question image preload failed:', error);
+    });
   },
 
   // ============================================
