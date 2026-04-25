@@ -1,0 +1,11 @@
+question,type,option_a,option_b,option_c,option_d,correct_answer,time_limit,points
+What is the chemical symbol for water?,multiple_choice,H2O,CO2,O2,NaCl,A,30,10
+The Earth revolves around the Sun.,true_false,,,,,true,20,10
+What is the powerhouse of the cell?,multiple_choice,Mitochondria,Nucleus,Ribosome,Chloroplast,A,30,10
+Sound travels faster than light.,true_false,,,,,false,20,10
+What planet is closest to the Sun?,multiple_choice,Mercury,Venus,Earth,Mars,A,30,10
+What gas do plants absorb during photosynthesis?,multiple_choice,Oxygen,Carbon dioxide,Nitrogen,Hydrogen,B,30,10
+Humans have 206 bones in the adult body.,true_false,,,,,true,20,10
+What is the boiling point of water in Celsius?,multiple_choice,0,100,50,212,B,30,10
+The moon produces its own light.,true_false,,,,,false,20,10
+What is the largest organ in the human body?,multiple_choice,Skin,Heart,Liver,Lungs,A,30,10

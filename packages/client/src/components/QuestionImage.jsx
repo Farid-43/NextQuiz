@@ -1,28 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-
-function resolveQuestionImageUrl(question) {
-  const rawImageUrl = question?.image_url || question?.imageUrl || '';
-  const rawImagePath = question?.image_path || question?.imagePath || '';
-  const candidate = (rawImageUrl || rawImagePath || '').trim();
-
-  if (!candidate) {
-    return null;
-  }
-
-  if (
-    /^(https?:)?\/\//i.test(candidate) ||
-    candidate.startsWith('blob:') ||
-    candidate.startsWith('data:')
-  ) {
-    return candidate;
-  }
-
-  if (candidate.startsWith('/')) {
-    return candidate;
-  }
-
-  return `/media/questions/${candidate}`;
-}
+import {
+  getCachedQuestionImageObjectUrl,
+  resolveQuestionImageUrl,
+} from '../services/questionImageCache';
 
 function getImageAltText(question) {
   const altText = question?.image_alt || question?.imageAlt;
@@ -45,12 +25,29 @@ function toDimensionValue(value) {
 
 function QuestionImage({ question }) {
   const imageSrc = useMemo(() => resolveQuestionImageUrl(question), [question]);
+  const [displaySrc, setDisplaySrc] = useState(imageSrc);
   const [isLoading, setIsLoading] = useState(Boolean(imageSrc));
   const [hasError, setHasError] = useState(false);
 
   useEffect(() => {
+    let isMounted = true;
+
+    setDisplaySrc(imageSrc);
     setIsLoading(Boolean(imageSrc));
     setHasError(false);
+
+    if (imageSrc) {
+      getCachedQuestionImageObjectUrl(imageSrc).then((cachedSrc) => {
+        if (isMounted && cachedSrc) {
+          setDisplaySrc(cachedSrc);
+          setIsLoading(true);
+        }
+      });
+    }
+
+    return () => {
+      isMounted = false;
+    };
   }, [imageSrc]);
 
   if (!imageSrc) {
@@ -71,17 +68,32 @@ function QuestionImage({ question }) {
         </div>
       ) : (
         <img
-          src={imageSrc}
+          src={displaySrc || imageSrc}
           alt={getImageAltText(question)}
           className={`question-image ${isLoading ? 'is-loading' : 'is-ready'}`}
-          loading="lazy"
+          loading="eager"
           decoding="async"
           width={toDimensionValue(question?.image_width)}
           height={toDimensionValue(question?.image_height)}
           onLoad={() => setIsLoading(false)}
           onError={() => {
-            setIsLoading(false);
-            setHasError(true);
+            if (displaySrc && displaySrc !== imageSrc) {
+              setIsLoading(false);
+              setHasError(true);
+              return;
+            }
+
+            getCachedQuestionImageObjectUrl(imageSrc).then((cachedSrc) => {
+              if (cachedSrc) {
+                setDisplaySrc(cachedSrc);
+                setIsLoading(true);
+                setHasError(false);
+                return;
+              }
+
+              setIsLoading(false);
+              setHasError(true);
+            });
           }}
         />
       )}

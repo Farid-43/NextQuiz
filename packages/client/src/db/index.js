@@ -24,6 +24,14 @@ db.version(1).stores({
   pendingActions: '++id, type, synced, timestamp',
 });
 
+db.version(2).stores({
+  auth: 'id, email',
+  currentSession: 'id, sessionId, sessionCode, status',
+  quizState: 'id, sessionId',
+  pendingActions: '++id, type, synced, timestamp',
+  imageCache: 'url, cachedAt, sessionId',
+});
+
 // Export database instance
 export default db;
 
@@ -70,7 +78,70 @@ export async function clearAllData() {
   await db.currentSession.clear();
   await db.quizState.clear();
   await db.pendingActions.clear();
+  await db.imageCache.clear();
   console.log('🗑️ All IndexedDB data cleared');
+}
+
+// ============================================
+// Question Image Cache Helpers
+// ============================================
+
+/**
+ * Save a question image blob for offline display.
+ * @param {string} url - Absolute image URL used as the cache key
+ * @param {Blob} blob - Image data
+ * @param {Object} metadata - Optional session/question metadata
+ */
+export async function saveCachedImage(url, blob, metadata = {}) {
+  if (!url || !blob) {
+    return false;
+  }
+
+  await isDbReady();
+  await db.imageCache.put({
+    url,
+    blob,
+    contentType: blob.type || metadata.contentType || null,
+    size: blob.size || metadata.size || null,
+    sessionId: metadata.sessionId || null,
+    questionId: metadata.questionId || null,
+    cachedAt: Date.now(),
+  });
+
+  return true;
+}
+
+/**
+ * Get a cached question image blob.
+ * @param {string} url - Absolute image URL
+ * @returns {Object|null} Cached image record
+ */
+export async function getCachedImage(url) {
+  if (!url) {
+    return null;
+  }
+
+  try {
+    await isDbReady();
+    return (await db.imageCache.get(url)) || null;
+  } catch (error) {
+    console.error('Failed to get cached image:', error);
+    return null;
+  }
+}
+
+/**
+ * Remove old cached image blobs to keep student device storage bounded.
+ * @param {number} maxAgeMs - Maximum cache age in milliseconds
+ */
+export async function clearOldCachedImages(maxAgeMs = 24 * 60 * 60 * 1000) {
+  try {
+    await isDbReady();
+    const cutoff = Date.now() - maxAgeMs;
+    await db.imageCache.where('cachedAt').below(cutoff).delete();
+  } catch (error) {
+    console.warn('Failed to clean old cached images:', error);
+  }
 }
 
 // ============================================
