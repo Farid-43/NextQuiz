@@ -46,6 +46,7 @@ function createStudentState(sessionId, studentId) {
       ...existing,
       question_order: JSON.parse(existing.question_order || "[]"),
       answers: JSON.parse(existing.answers || "{}"),
+      question_times: JSON.parse(existing.question_times || "{}"),
       isReconnect: true,
     };
   }
@@ -101,9 +102,9 @@ function createStudentState(sessionId, studentId) {
   
   // Insert state
   run(
-    `INSERT INTO student_states (id, session_id, student_id, status, question_order, current_index, answers, started_at, last_activity)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [stateId, sessionId, studentId, "active", JSON.stringify(questionOrder), 0, "{}", now, now]
+    `INSERT INTO student_states (id, session_id, student_id, status, question_order, current_index, answers, question_times, started_at, last_activity)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [stateId, sessionId, studentId, "active", JSON.stringify(questionOrder), 0, "{}", "{}", now, now]
   );
   
   // Mark event as processed
@@ -119,6 +120,7 @@ function createStudentState(sessionId, studentId) {
     question_order: questionOrder,
     current_index: 0,
     answers: {},
+    question_times: {},
     started_at: now,
     last_activity: now,
     isReconnect: false,
@@ -316,7 +318,9 @@ function syncRecoveredAnswers(sessionId, studentId, localAnswers = {}) {
  * @param {number} newIndex - The new question index
  * @returns {Object} Updated state
  */
-function navigateQuestion(sessionId, studentId, newIndex) {
+function navigateQuestion(sessionId, studentId, newIndex, options = {}) {
+  const { timeSpentOnCurrentQuestion = null } = options;
+
   const state = get(
     "SELECT * FROM student_states WHERE session_id = ? AND student_id = ?",
     [sessionId, studentId]
@@ -336,25 +340,51 @@ function navigateQuestion(sessionId, studentId, newIndex) {
   
   const questionOrder = JSON.parse(state.question_order || "[]");
   const answers = JSON.parse(state.answers || "{}");
+  const questionTimes = JSON.parse(state.question_times || "{}");
   const currentIndex = Number(state.current_index || 0);
+
+  // Check if allowBack is enabled for this session
+  const session = get(
+    "SELECT settings FROM quiz_sessions WHERE id = ?",
+    [sessionId]
+  );
+  const sessionSettings = session ? JSON.parse(session.settings || "{}") : {};
+  const allowBack = sessionSettings.allowBack === true;
   
   // Validate index
   if (newIndex < 0 || newIndex >= questionOrder.length) {
     throw new Error(`Invalid question index: ${newIndex}`);
   }
 
-  // Students may only move sequentially to the immediate next question.
-  if (newIndex !== currentIndex + 1) {
-    throw new Error("Manual question switching is disabled");
-  }
+  if (allowBack) {
+    // With allowBack: students can navigate freely to any valid question.
+    // The client enforces reachability via highestReachedIndex.
+    // Server only validates that the index is within bounds (already checked above).
+  } else {
+    // Without allowBack: sequential-only, must answer before moving next
+    if (newIndex !== currentIndex + 1) {
+      throw new Error("Manual question switching is disabled");
+    }
 
-  // Require the current question to be answered before moving forward.
-  const currentQuestionId = questionOrder[currentIndex];
-  if (!currentQuestionId || !answers[currentQuestionId]) {
-    throw new Error("Answer current question before moving next");
+    // Require the current question to be answered before moving forward.
+    const currentQuestionId = questionOrder[currentIndex];
+    if (!currentQuestionId || !answers[currentQuestionId]) {
+      throw new Error("Answer current question before moving next");
+    }
   }
   
   const now = Date.now();
+
+  // Track time spent on the question being left
+  if (timeSpentOnCurrentQuestion != null && Number.isFinite(Number(timeSpentOnCurrentQuestion))) {
+    const currentQuestionId = questionOrder[currentIndex];
+    if (currentQuestionId) {
+      questionTimes[currentQuestionId] = Math.max(
+        Number(questionTimes[currentQuestionId] || 0),
+        Number(timeSpentOnCurrentQuestion)
+      );
+    }
+  }
   
   // Log event
   const eventId = logEvent("QUESTION_NAVIGATED", sessionId, studentId, {
@@ -364,8 +394,8 @@ function navigateQuestion(sessionId, studentId, newIndex) {
   
   // Update state
   run(
-    "UPDATE student_states SET current_index = ?, last_activity = ? WHERE session_id = ? AND student_id = ?",
-    [newIndex, now, sessionId, studentId]
+    "UPDATE student_states SET current_index = ?, question_times = ?, last_activity = ? WHERE session_id = ? AND student_id = ?",
+    [newIndex, JSON.stringify(questionTimes), now, sessionId, studentId]
   );
   
   markEventProcessed(eventId);
@@ -373,6 +403,7 @@ function navigateQuestion(sessionId, studentId, newIndex) {
   return {
     current_index: newIndex,
     question_id: questionOrder[newIndex],
+    question_times: questionTimes,
     last_activity: now,
   };
 }
@@ -397,6 +428,7 @@ function getStudentState(sessionId, studentId) {
     ...state,
     question_order: JSON.parse(state.question_order || "[]"),
     answers: JSON.parse(state.answers || "{}"),
+    question_times: JSON.parse(state.question_times || "{}"),
   };
 }
 
@@ -654,12 +686,12 @@ function getFinalResults(sessionId, studentId, options = {}) {
  * @param {number} studentId - The student's user ID
  * @param {string} newStatus - New status ('active', 'finished', 'kicked')
  */
-function updateStudentStatus(sessionId, studentId, newStatus) {
-  const eventId = logEvent("STATUS_CHANGED", sessionId, studentId, { newStatus });
+function updateStudentStatus(sessionId, studentId, newStatus, kickUntil = null) {
+  const eventId = logEvent("STATUS_CHANGED", sessionId, studentId, { newStatus, kickUntil });
   
   run(
-    "UPDATE student_states SET status = ?, last_activity = ? WHERE session_id = ? AND student_id = ?",
-    [newStatus, Date.now(), sessionId, studentId]
+    "UPDATE student_states SET status = ?, last_activity = ?, kick_until = ? WHERE session_id = ? AND student_id = ?",
+    [newStatus, Date.now(), kickUntil, sessionId, studentId]
   );
   
   markEventProcessed(eventId);
@@ -672,7 +704,7 @@ function updateStudentStatus(sessionId, studentId, newStatus) {
  */
 function getSessionStudents(sessionId) {
   const students = all(
-    `SELECT ss.*, u.name, u.email,
+    `SELECT ss.*, ss.kick_until, u.name, u.email,
             (SELECT COUNT(*) FROM event_log el
              WHERE el.session_id = ss.session_id
                AND el.student_id = ss.student_id

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
 import { jsPDF } from 'jspdf';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
     Bar,
@@ -553,6 +553,59 @@ export default function Results() {
   );
 }
 
+function GradeInput({ maxPoints, onGrade }) {
+  const [value, setValue] = useState('');
+
+  const handleSubmit = () => {
+    const pts = Number(value);
+    if (!Number.isFinite(pts) || pts < 0 || pts > maxPoints) return;
+    onGrade(pts);
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-end', minWidth: 140 }}>
+      <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+        <input
+          type="number"
+          min={0}
+          max={maxPoints}
+          step="any"
+          placeholder={`0–${maxPoints}`}
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') handleSubmit(); }}
+          style={{
+            width: 70,
+            padding: '4px 6px',
+            borderRadius: 6,
+            border: '1px solid rgba(255,255,255,0.2)',
+            background: 'rgba(255,255,255,0.08)',
+            color: '#eee',
+            fontSize: '0.85em',
+            textAlign: 'center',
+          }}
+        />
+        <button
+          onClick={handleSubmit}
+          disabled={value === '' || Number(value) < 0 || Number(value) > maxPoints}
+          style={{
+            padding: '4px 10px',
+            borderRadius: 6,
+            border: '1px solid rgba(0,200,83,0.4)',
+            background: 'rgba(0,200,83,0.2)',
+            color: '#66ff99',
+            cursor: 'pointer',
+            fontSize: '0.8em',
+            fontWeight: 600,
+          }}
+        >
+          Grade
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function StudentRow({ student, rank, expanded, onToggle, onDownload, onGrade, formatTime }) {
   const pctColor = student.percentage >= 80 ? 'var(--success)' : student.percentage >= 50 ? 'var(--warning)' : 'var(--danger)';
 
@@ -679,31 +732,19 @@ function StudentRow({ student, rank, expanded, onToggle, onDownload, onGrade, fo
                           )}
                         </div>
                         {needsReview ? (
-                          <div style={{ display: 'flex', gap: 6 }}>
-                            <button
-                              className="btn btn-sm"
-                              style={{ background: 'rgba(0,200,83,0.2)', color: '#66ff99', border: '1px solid rgba(0,200,83,0.4)', padding: '4px 12px', borderRadius: 6, cursor: 'pointer', fontSize: '0.85em' }}
-                              onClick={() => onGrade(student.id, a.question_id, a.max_points)}
-                            >
-                              ✓ Accept ({a.max_points} pt)
-                            </button>
-                            <button
-                              className="btn btn-sm"
-                              style={{ background: 'rgba(255,68,68,0.2)', color: '#ff6b6b', border: '1px solid rgba(255,68,68,0.4)', padding: '4px 12px', borderRadius: 6, cursor: 'pointer', fontSize: '0.85em' }}
-                              onClick={() => onGrade(student.id, a.question_id, 0)}
-                            >
-                              ✗ Reject
-                            </button>
-                          </div>
+                          <GradeInput
+                            maxPoints={a.max_points}
+                            onGrade={(pts) => onGrade(student.id, a.question_id, pts)}
+                          />
                         ) : (
                           <span style={{
                             padding: '4px 10px',
                             borderRadius: 12,
                             fontSize: '0.8em',
                             fontWeight: 600,
-                            color: a.correct ? '#66ff99' : '#ff6b6b',
+                            color: a.points_earned > 0 ? '#66ff99' : '#ff6b6b',
                           }}>
-                            {a.correct ? `✓ ${a.points_earned ?? a.max_points}pt` : '✗ 0pt'}
+                            {a.points_earned > 0 ? `✓ ${a.points_earned}/${a.max_points}pt` : `✗ 0pt`}
                           </span>
                         )}
                       </div>

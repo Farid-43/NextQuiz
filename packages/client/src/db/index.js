@@ -254,6 +254,7 @@ export async function saveQuizState(state) {
     questionOrder: state.questionOrder,
     currentIndex: state.currentIndex,
     answers: state.answers,
+    questionTimeSpent: state.questionTimeSpent || {},
     status: state.status,
     startedAt: state.startedAt,
     timeLimit: state.timeLimit,

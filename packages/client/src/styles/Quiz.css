@@ -268,6 +268,129 @@
   color: #8a5a00;
 }
 
+/* Button group for skip + next/finish */
+.nav-btn-group {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+/* Skip button */
+.nav-btn.skip {
+  background: #edf2f7;
+  color: #4a5568;
+  border: 2px solid #cbd5e0;
+}
+
+.nav-btn.skip:hover {
+  background: #e2e8f0;
+  border-color: #a0aec0;
+}
+
+/* Locked question card */
+.question-locked {
+  opacity: 0.92;
+}
+
+.question-locked .option.locked {
+  cursor: not-allowed;
+  opacity: 0.8;
+}
+
+.question-locked .option.locked:not(.selected) {
+  background: #f7fafc;
+  border-color: #e2e8f0;
+}
+
+.question-locked textarea.locked {
+  cursor: not-allowed;
+  opacity: 0.8;
+  background: #f7fafc;
+}
+
+/* Answer locked notice */
+.answer-locked-notice {
+  text-align: center;
+  padding: 0.75rem;
+  margin-top: 0.75rem;
+  background: #fef3c7;
+  border: 1px solid #fcd34d;
+  border-radius: 8px;
+  color: #92400e;
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+/* Question number navigation bar */
+.question-nav-bar {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: 0.75rem 0.5rem;
+  border-bottom: 1px solid #e2e8f0;
+  max-width: 800px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.question-nav-dot {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  border: 2px solid #cbd5e0;
+  background: white;
+  color: #4a5568;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.question-nav-dot:hover:not(:disabled) {
+  border-color: #667eea;
+  background: #eef2ff;
+  transform: translateY(-1px);
+}
+
+.question-nav-dot.current {
+  border-color: #667eea;
+  background: #667eea;
+  color: white;
+  box-shadow: 0 2px 8px rgba(102, 126, 234, 0.4);
+}
+
+.question-nav-dot.answered {
+  border-color: #48bb78;
+  background: #48bb78;
+  color: white;
+}
+
+.question-nav-dot.answered:hover:not(:disabled) {
+  background: #38a169;
+  border-color: #38a169;
+}
+
+.question-nav-dot.unreachable {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.question-nav-dot.timed-out {
+  border-color: #e53e3e;
+  background: #e53e3e;
+  color: white;
+  opacity: 0.7;
+}
+
+.question-nav-dot:disabled {
+  cursor: not-allowed;
+}
+
 .question-dots {
   display: flex;
   gap: 0.5rem;

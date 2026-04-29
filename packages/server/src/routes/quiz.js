@@ -8,6 +8,35 @@ const { getIO } = require("../index");
 const stateManager = require("../services/state-manager");
 const { getSocketByUserId } = require("../sockets");
 
+// ============================================
+// Helpers (shared with teacherHandlers socket)
+// ============================================
+
+function computeRemainingTime(session) {
+  if (!session?.settings || !session?.started_at) return null;
+  try {
+    const settings = typeof session.settings === 'string'
+      ? JSON.parse(session.settings || '{}')
+      : session.settings;
+    if (!settings.timeLimit) return null;
+    const elapsed = Date.now() - Number(session.started_at);
+    return Math.max(0, (settings.timeLimit * 1000) - elapsed);
+  } catch (e) {
+    return null;
+  }
+}
+
+function getStudentSyncState(sessionId, studentId) {
+  const state = get(
+    'SELECT current_index, answers FROM student_states WHERE session_id = ? AND student_id = ?',
+    [sessionId, studentId]
+  );
+  if (!state) return null;
+  let parsedAnswers = {};
+  try { parsedAnswers = JSON.parse(state.answers || '{}'); } catch (e) { parsedAnswers = {}; }
+  return { current_index: Number(state.current_index || 0), answers: parsedAnswers };
+}
+
 /**
  * Generate a 6-character alphanumeric session code
  */
@@ -776,21 +805,30 @@ async function quizRoutes(fastify, options) {
       });
     }
 
-    // Update student status to kicked
-    stateManager.updateStudentStatus(sessionId, studentId, "kicked");
+    // Update student status to kicked with optional duration
+    const kickDurationStr = request.query ? request.query.kickDuration : null;
+    const kickDuration = kickDurationStr ? Number(kickDurationStr) : null;
+    let kickUntil = null;
+    
+    if (kickDuration && kickDuration > 0) {
+      kickUntil = Date.now() + (kickDuration * 60 * 1000);
+    }
+    
+    stateManager.updateStudentStatus(sessionId, studentId, "kicked", kickUntil);
 
-    console.log(`👢 Student kicked: ${studentState.name} (${studentState.email}) from session ${sessionId}`);
+    console.log(`👢 Student kicked: ${studentState.name} (${studentState.email}) from session ${sessionId}${kickDuration ? ` for ${kickDuration} min` : ''}`);
 
     const io = getIO();
     if (io) {
       const now = Date.now();
-      const kickReason = reason || "Removed by teacher";
+      const kickReason = reason || (kickDuration ? `Removed by teacher for ${kickDuration} minutes` : "Removed by teacher");
       const studentSocketId = getSocketByUserId(studentId);
 
       if (studentSocketId) {
         io.to(studentSocketId).emit("session:kicked", {
           reason: kickReason,
           timestamp: now,
+          kickUntil,
         });
       }
 
@@ -799,7 +837,55 @@ async function quizRoutes(fastify, options) {
         studentName: studentState.name,
         reason: kickReason,
         timestamp: now,
+        kickDuration,
+        kickUntil,
       });
+    }
+
+    // Auto-unkick logic
+    if (kickDuration && kickDuration > 0) {
+      setTimeout(() => {
+        try {
+          // Re-fetch session info for remainingTime calculation
+          const currentSession = get(
+            `SELECT qs.id, qs.status, qs.settings, qs.started_at FROM quiz_sessions qs WHERE qs.id = ?`,
+            [sessionId]
+          );
+          // Check if still kicked before unkicking
+          const currentState = get(
+            `SELECT status FROM student_states WHERE session_id = ? AND student_id = ?`,
+            [sessionId, studentId]
+          );
+          if (currentState && currentState.status === 'kicked') {
+            stateManager.updateStudentStatus(sessionId, studentId, 'active', null);
+            console.log(`🔓 Auto-unkicked: ${studentState.name} from session ${sessionId} after ${kickDuration} min`);
+            const ioInst = getIO();
+            if (ioInst) {
+              const remainingTime = computeRemainingTime(currentSession);
+              const studentSyncState = getStudentSyncState(sessionId, studentId);
+              const studentSocketId = getSocketByUserId(studentId);
+              if (studentSocketId) {
+                ioInst.to(studentSocketId).emit('session:unkicked', {
+                  timestamp: Date.now(),
+                  sessionStatus: currentSession ? currentSession.status : 'active',
+                  remainingTime,
+                  message: 'You have been automatically restored to the quiz',
+                });
+                if (studentSyncState) {
+                  ioInst.to(studentSocketId).emit('state:synced', studentSyncState);
+                }
+              }
+              ioInst.to(`teacher:${sessionId}`).emit('student:unkicked', {
+                studentId,
+                studentName: studentState.name,
+                timestamp: Date.now(),
+              });
+            }
+          }
+        } catch (e) {
+          console.error('Auto-unkick failed:', e);
+        }
+      }, kickDuration * 60 * 1000);
     }
 
     return {

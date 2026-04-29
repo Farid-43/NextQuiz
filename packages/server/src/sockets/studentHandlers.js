@@ -90,17 +90,8 @@ function studentHandlers(io, socket) {
         console.log(`❌ ${user.name}: Invalid session code ${sessionCode}`);
         return callback?.({ success: false, error: "Invalid session code or session has ended" });
       }
-      
-      // Check if student was kicked
-      const existingState = get(
-        "SELECT status FROM student_states WHERE session_id = ? AND student_id = ?",
-        [session.id, user.id]
-      );
-      
-      if (existingState?.status === "kicked") {
-        return callback?.({ success: false, error: "You have been removed from this session" });
-      }
-      
+      // If student was kicked, we still allow them to "join" so the client receives the kicked state and kick_until timestamp.
+      // The client UI will lock them out and display the countdown.
       // Create or recover student state
       const state = stateManager.createStudentState(session.id, user.id);
       
@@ -163,8 +154,10 @@ function studentHandlers(io, socket) {
         state: {
           current_index: state.current_index,
           answers: state.answers, // { questionId: { answer, timestamp } }
+          question_times: state.question_times || {}, // { questionId: secondsSpent }
           status: state.status,
           started_at: state.started_at,
+          kick_until: state.kick_until || null,
         },
         isReconnect: state.isReconnect,
       });
@@ -324,7 +317,7 @@ function studentHandlers(io, socket) {
   // ============================================
   // student:navigate - Navigate to a question
   // ============================================
-  socket.on("student:navigate", async ({ questionIndex }, callback) => {
+  socket.on("student:navigate", async ({ questionIndex, timeSpentOnCurrentQuestion }, callback) => {
     try {
       if (!socket.sessionId) {
         return callback?.({ success: false, error: "Not in a session" });
@@ -342,13 +335,15 @@ function studentHandlers(io, socket) {
       const result = stateManager.navigateQuestion(
         socket.sessionId,
         user.id,
-        parsedIndex
+        parsedIndex,
+        { timeSpentOnCurrentQuestion: timeSpentOnCurrentQuestion ?? null }
       );
       
       callback?.({
         success: true,
         current_index: result.current_index,
         question_id: result.question_id,
+        question_times: result.question_times || {},
       });
       
     } catch (error) {

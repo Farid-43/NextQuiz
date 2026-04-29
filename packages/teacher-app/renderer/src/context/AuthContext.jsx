@@ -1,5 +1,5 @@
-import { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import api, { setAuthToken, getAuthToken } from '../services/api';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import api, { getAuthToken, setAuthToken } from '../services/api';
 
 const AuthContext = createContext(null);
 const SERVER_WAIT_TIMEOUT_MS = 12000;
@@ -39,7 +39,7 @@ export function AuthProvider({ children }) {
     const handleAuthExpired = () => {
       setAuthToken(null);
       setUser(null);
-      setError('Session expired after server restart. Please log in again.');
+      setError(null);
     };
 
     window.addEventListener('nextquiz:auth-expired', handleAuthExpired);

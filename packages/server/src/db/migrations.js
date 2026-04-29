@@ -186,6 +186,26 @@ function runMigrations() {
     // Index may already exist
   }
 
+  // ============================================
+  // QUESTION TIMES COLUMN (Per-question timer recovery)
+  // Stores elapsed seconds per question for crash recovery
+  // ============================================
+  try {
+    db.run(`ALTER TABLE student_states ADD COLUMN question_times TEXT DEFAULT '{}'`);
+  } catch (e) {
+    // Ignore if already exists
+  }
+
+  // ============================================
+  // KICK UNTIL COLUMN
+  // Stores timestamp when a timed kick expires
+  // ============================================
+  try {
+    db.run(`ALTER TABLE student_states ADD COLUMN kick_until INTEGER DEFAULT NULL`);
+  } catch (e) {
+    // Column already exists — ignore
+  }
+
   // Save all changes
   saveDatabase();
 

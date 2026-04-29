@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 import '../styles/Question.css';
 import QuestionImage from './QuestionImage';
 
-function Question({ question, index, total, selectedAnswer, onAnswer, onDraftChange }) {
+function Question({ question, index, total, selectedAnswer, onAnswer, onDraftChange, locked = false }) {
   const [localAnswer, setLocalAnswer] = useState(selectedAnswer || '');
   const questionType = question?.type || question?.question_type;
   const isShortAnswerQuestion = questionType === 'short_answer';
@@ -23,17 +23,19 @@ function Question({ question, index, total, selectedAnswer, onAnswer, onDraftCha
 
   // Handle option selection for multiple choice and true/false
   const handleOptionSelect = useCallback((value) => {
+    if (locked) return;
     onAnswer(value);
-  }, [onAnswer]);
+  }, [onAnswer, locked]);
 
   // Handle text input for short answer with debounce
   const handleTextChange = useCallback((e) => {
+    if (locked) return;
     const value = e.target.value;
     setLocalAnswer(value);
     if (typeof onDraftChange === 'function') {
       onDraftChange(value);
     }
-  }, [onDraftChange]);
+  }, [onDraftChange, locked]);
 
   if (!question) {
     return <div className="question-empty">No question data</div>;
@@ -62,14 +64,15 @@ function Question({ question, index, total, selectedAnswer, onAnswer, onDraftCha
               return (
                 <button
                   key={i}
-                  className={`option ${isSelected ? 'selected' : ''}`}
+                  className={`option ${isSelected ? 'selected' : ''} ${locked ? 'locked' : ''}`}
                   onClick={() => handleOptionSelect(letter)}
                   role="radio"
                   aria-checked={isSelected}
+                  disabled={locked}
                 >
                   <span className="option-letter">{letter}</span>
                   <span className="option-text">{optionText}</span>
-                  {isSelected && <span className="option-check">✓</span>}
+                  {isSelected && <span className="option-check">{locked ? '🔒' : '✓'}</span>}
                 </button>
               );
             })}
@@ -80,24 +83,26 @@ function Question({ question, index, total, selectedAnswer, onAnswer, onDraftCha
         return (
           <div className="options-list true-false" role="radiogroup" aria-label="True or False">
             <button
-              className={`option ${selectedAnswer === 'true' ? 'selected' : ''}`}
+              className={`option ${selectedAnswer === 'true' ? 'selected' : ''} ${locked ? 'locked' : ''}`}
               onClick={() => handleOptionSelect('true')}
               role="radio"
               aria-checked={selectedAnswer === 'true'}
+              disabled={locked}
             >
               <span className="option-icon true-icon">✓</span>
               <span className="option-text">True</span>
-              {selectedAnswer === 'true' && <span className="option-check">✓</span>}
+              {selectedAnswer === 'true' && <span className="option-check">{locked ? '🔒' : '✓'}</span>}
             </button>
             <button
-              className={`option ${selectedAnswer === 'false' ? 'selected' : ''}`}
+              className={`option ${selectedAnswer === 'false' ? 'selected' : ''} ${locked ? 'locked' : ''}`}
               onClick={() => handleOptionSelect('false')}
               role="radio"
               aria-checked={selectedAnswer === 'false'}
+              disabled={locked}
             >
               <span className="option-icon false-icon">✗</span>
               <span className="option-text">False</span>
-              {selectedAnswer === 'false' && <span className="option-check">✓</span>}
+              {selectedAnswer === 'false' && <span className="option-check">{locked ? '🔒' : '✓'}</span>}
             </button>
           </div>
         );
@@ -108,13 +113,17 @@ function Question({ question, index, total, selectedAnswer, onAnswer, onDraftCha
             <textarea
               value={localAnswer}
               onChange={handleTextChange}
-              placeholder="Type your answer here..."
+              placeholder={locked ? '' : 'Type your answer here...'}
               rows={4}
               aria-label="Your answer"
+              disabled={locked}
+              className={locked ? 'locked' : ''}
             />
-            <p className="short-answer-hint">
-              Your final short answer is saved when you click Next or Finish.
-            </p>
+            {!locked && (
+              <p className="short-answer-hint">
+                Your final short answer is saved when you click Next or Finish.
+              </p>
+            )}
           </div>
         );
 
@@ -131,7 +140,7 @@ function Question({ question, index, total, selectedAnswer, onAnswer, onDraftCha
   const points = question.points || 1;
 
   return (
-    <div className="question-card">
+    <div className={`question-card ${locked ? 'question-locked' : ''}`}>
       <div className="question-header">
         <span className="question-number">
           Question {index + 1} of {total}
@@ -161,7 +170,13 @@ function Question({ question, index, total, selectedAnswer, onAnswer, onDraftCha
         {renderOptions()}
       </div>
 
-      {selectedAnswer !== undefined && selectedAnswer !== null && selectedAnswer !== '' && (
+      {locked && selectedAnswer !== undefined && selectedAnswer !== null && selectedAnswer !== '' && (
+        <div className="answer-locked-notice">
+          🔒 Answer locked — cannot be changed
+        </div>
+      )}
+
+      {!locked && selectedAnswer !== undefined && selectedAnswer !== null && selectedAnswer !== '' && (
         <div className="answer-saved">
           ✓ Answer saved
         </div>

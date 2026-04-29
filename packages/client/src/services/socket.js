@@ -231,7 +231,7 @@ async function applyServerQuizState(response) {
   }
 
   if (response.state?.status === 'kicked') {
-    await quizStore.kicked('Removed by teacher');
+    await quizStore.kicked('Removed by teacher', response.state.kick_until);
     return response;
   }
 
@@ -251,6 +251,22 @@ async function applyServerQuizState(response) {
     }
   }
 
+  // Apply question_times from server
+  if (response.state?.question_times) {
+    const serverTimes = response.state.question_times;
+    const localTimes = quizStore.questionTimeSpent || {};
+    const merged = { ...localTimes };
+    for (const [qId, seconds] of Object.entries(serverTimes)) {
+      merged[qId] = Math.max(Number(merged[qId] || 0), Number(seconds));
+    }
+    useQuizStore.setState({ questionTimeSpent: merged });
+  }
+
+  // Apply allowBack from session settings
+  if (response.session?.settings) {
+    useQuizStore.setState({ allowBack: response.session.settings.allowBack === true });
+  }
+
   const currentState = useQuizStore.getState();
   if (!currentState.questions || currentState.questions.length === 0) {
     quizStore.restoreFromLocal();
@@ -259,7 +275,10 @@ async function applyServerQuizState(response) {
   const latestState = useQuizStore.getState();
   const serverIndex = Number(response.state?.current_index ?? 0);
   const recoveredIndex = getRecoveredQuestionIndex(latestState.questions, latestState.answers);
-  await quizStore.goToQuestion(Math.max(serverIndex, recoveredIndex));
+  const targetIndex = latestState.allowBack
+    ? serverIndex
+    : Math.max(serverIndex, recoveredIndex);
+  await quizStore.goToQuestion(targetIndex);
 
   return response;
 }
@@ -447,7 +466,7 @@ function setupConnectionEvents() {
             }
 
             if (response.state?.status === 'kicked') {
-              await quizStore.kicked('Removed by teacher');
+              await quizStore.kicked('Removed by teacher', response.state.kick_until);
               return;
             }
 
@@ -640,9 +659,9 @@ function setupQuizEvents() {
   });
 
   // Kicked from session
-  socket.on('session:kicked', async ({ reason, timestamp }) => {
+  socket.on('session:kicked', async ({ reason, timestamp, kickUntil }) => {
     console.log('🚫 Kicked from session:', reason);
-    await quizStore().kicked(reason);
+    await quizStore().kicked(reason, kickUntil);
   });
 
   // Restored by teacher after being kicked
@@ -827,6 +846,26 @@ export async function joinSession(sessionCode) {
           await quizStore.startQuiz(response.session.started_at, response.session.settings?.timeLimit);
           await quizStore.pauseQuiz();
         }
+
+        // Apply allowBack setting
+        if (response.session.settings) {
+          useQuizStore.setState({ allowBack: response.session.settings.allowBack === true });
+        }
+
+        // Apply question_times from server state
+        if (response.state?.question_times) {
+          const serverTimes = response.state.question_times;
+          const merged = { ...(useQuizStore.getState().questionTimeSpent || {}) };
+          for (const [qId, seconds] of Object.entries(serverTimes)) {
+            merged[qId] = Math.max(Number(merged[qId] || 0), Number(seconds));
+          }
+          useQuizStore.setState({ questionTimeSpent: merged });
+        }
+        
+        // Handle kicked state on join
+        if (response.state?.status === 'kicked') {
+          await quizStore.kicked('Removed by teacher', response.state.kick_until);
+        }
         
         resolve(response);
       } else {
@@ -902,7 +941,9 @@ export async function submitAnswer(questionId, answer) {
  * Navigate to the next question only (sequential, answer-required)
  * @param {number} questionIndex - Zero-based question index
  */
-export async function navigateToQuestion(questionIndex) {
+export async function navigateToQuestion(questionIndex, options = {}) {
+  const { timeSpentOnCurrentQuestion = null } = options;
+
   const pendingAnswers = await flushPendingAnswerSubmissions(5000);
   if (!pendingAnswers.flushed) {
     throw new Error('Still saving your latest answer. Please wait a moment and try again.');
@@ -910,42 +951,67 @@ export async function navigateToQuestion(questionIndex) {
 
   const quizStore = useQuizStore.getState();
   const targetIndex = Number(questionIndex);
-  const { currentIndex, questions, answers } = quizStore;
+  const { currentIndex, questions, answers, allowBack } = quizStore;
 
   if (!Number.isInteger(targetIndex)) {
     throw new Error('Invalid question index');
-  }
-
-  if (targetIndex !== currentIndex + 1) {
-    throw new Error('Manual question switching is disabled');
   }
 
   if (targetIndex < 0 || targetIndex >= questions.length) {
     throw new Error('Invalid question index');
   }
 
-  const currentQuestionId = questions[currentIndex]?.id;
-  if (!currentQuestionId || !answers[currentQuestionId]) {
-    throw new Error('Answer current question before moving next');
+  if (allowBack) {
+    // With allowBack: free navigation to any valid question index.
+    // The Quiz.jsx UI restricts to highestReachedIndex; server validates bounds.
+  } else {
+    // Without allowBack: sequential-only, must answer before moving next
+    if (targetIndex !== currentIndex + 1) {
+      throw new Error('Manual question switching is disabled');
+    }
+
+    const currentQuestionId = questions[currentIndex]?.id;
+    if (!currentQuestionId || !answers[currentQuestionId]) {
+      throw new Error('Answer current question before moving next');
+    }
   }
 
   if (isRealtimeReady()) {
     try {
-      await emitWithAckTimeout('student:navigate', { questionIndex: targetIndex });
+      await emitWithAckTimeout('student:navigate', {
+        questionIndex: targetIndex,
+        timeSpentOnCurrentQuestion,
+      });
     } catch (error) {
       await queueActionForRetry('navigate', {
         questionIndex: targetIndex,
+        timeSpentOnCurrentQuestion,
         timestamp: Date.now(),
       });
     }
   } else {
     await queueActionForRetry('navigate', {
       questionIndex: targetIndex,
+      timeSpentOnCurrentQuestion,
       timestamp: Date.now(),
     });
   }
 
+  // Update time spent on the question being left
+  if (timeSpentOnCurrentQuestion != null) {
+    const currentQuestionId = questions[currentIndex]?.id;
+    if (currentQuestionId) {
+      quizStore.updateQuestionTimeSpent(currentQuestionId, timeSpentOnCurrentQuestion);
+    }
+  }
+
   await quizStore.goToQuestion(targetIndex);
+
+  // Track highest reached index
+  useQuizStore.setState((prev) => ({
+    highestReachedIndex: Math.max(prev.highestReachedIndex, targetIndex),
+  }));
+
   return { success: true };
 }
 

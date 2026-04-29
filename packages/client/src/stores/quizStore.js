@@ -36,6 +36,9 @@ const useQuizStore = create((set, get) => ({
   questionOrder: [],      // Original indices for server sync
   currentIndex: 0,        // Current question index
   answers: {},            // { questionId: { answer, timestamp, synced } }
+  questionTimeSpent: {},   // { questionId: secondsSpent } — tracks per-question elapsed time
+  allowBack: false,       // Whether teacher enabled "Allow Going Back"
+  highestReachedIndex: 0, // Highest question index ever visited
   
   // ============================================
   // Status & Timing
@@ -253,10 +256,34 @@ const useQuizStore = create((set, get) => ({
   },
 
   /**
-   * Previous navigation is disabled for students.
+   * Previous navigation — enabled when allowBack is true.
+   * Can only go back to unanswered (skipped) questions.
    */
   prevQuestion: async () => {
-    return false;
+    const { currentIndex, allowBack } = get();
+    if (!allowBack || currentIndex <= 0) {
+      return false;
+    }
+    const newIndex = currentIndex - 1;
+    set({ currentIndex: newIndex });
+    await saveCurrentIndex(newIndex);
+    return true;
+  },
+
+  /**
+   * Update per-question time spent (seconds).
+   * @param {string} questionId - Question ID
+   * @param {number} seconds - Total seconds spent so far on this question
+   */
+  updateQuestionTimeSpent: (questionId, seconds) => {
+    if (!questionId) return;
+    const { questionTimeSpent } = get();
+    set({
+      questionTimeSpent: {
+        ...questionTimeSpent,
+        [questionId]: Math.max(Number(questionTimeSpent[questionId] || 0), Number(seconds)),
+      },
+    });
   },
 
   // ============================================
@@ -380,8 +407,9 @@ const useQuizStore = create((set, get) => ({
   /**
    * Handle being kicked from session
    * @param {string} reason - Kick reason
+   * @param {number|null} kickUntil - Timestamp when kick expires (optional)
    */
-  kicked: async (reason) => {
+  kicked: async (reason, kickUntil = null) => {
     const { session } = get();
 
     set({
@@ -390,6 +418,7 @@ const useQuizStore = create((set, get) => ({
       results: {
         kicked: true,
         reason,
+        kickUntil,
         message: `You were removed by the teacher (${reason || 'No reason provided'}).`,
       },
     });
@@ -446,6 +475,7 @@ const useQuizStore = create((set, get) => ({
       questionOrder: state.questionOrder,
       currentIndex: state.currentIndex,
       answers: state.answers,
+      questionTimeSpent: state.questionTimeSpent,
       status: state.status,
       startedAt: state.startedAt,
       timeLimit: state.timeLimit,
@@ -470,6 +500,7 @@ const useQuizStore = create((set, get) => ({
           questionOrder: savedState.questionOrder || [],
           currentIndex: savedState.currentIndex || 0,
           answers: savedState.answers || {},
+          questionTimeSpent: savedState.questionTimeSpent || {},
           status: savedState.status || 'active',
           startedAt: savedState.startedAt,
           timeLimit: savedState.timeLimit,
@@ -522,6 +553,9 @@ const useQuizStore = create((set, get) => ({
       questionOrder: [],
       currentIndex: 0,
       answers: {},
+      questionTimeSpent: {},
+      allowBack: false,
+      highestReachedIndex: 0,
       status: 'idle',
       startedAt: null,
       timeLimit: null,

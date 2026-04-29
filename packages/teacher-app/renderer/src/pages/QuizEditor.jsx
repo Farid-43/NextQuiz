@@ -404,6 +404,16 @@ export default function QuizEditor() {
             <label htmlFor="showResults" style={{ cursor: 'pointer' }}>Show Results to Students</label>
           </div>
 
+          <div className="form-group" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <input
+              type="checkbox"
+              id="allowBack"
+              checked={quiz.settings.allowBack}
+              onChange={(e) => updateSettings('allowBack', e.target.checked)}
+            />
+            <label htmlFor="allowBack" style={{ cursor: 'pointer' }}>Allow Going Back</label>
+          </div>
+
         </div>
       </div>
 

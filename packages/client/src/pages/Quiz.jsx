@@ -18,6 +18,32 @@ import useConnectionStore from '../stores/connectionStore';
 import useQuizStore from '../stores/quizStore';
 import '../styles/Quiz.css';
 
+function KickCountdown({ until }) {
+  const [remaining, setRemaining] = useState('');
+
+  useEffect(() => {
+    const update = () => {
+      const diff = Math.max(0, Math.ceil((until - Date.now()) / 1000));
+      if (diff <= 0) {
+        setRemaining('Restoring...');
+        return;
+      }
+      const m = Math.floor(diff / 60);
+      const s = diff % 60;
+      setRemaining(`${m}:${String(s).padStart(2, '0')}`);
+    };
+    update();
+    const id = setInterval(update, 1000);
+    return () => clearInterval(id);
+  }, [until]);
+
+  return (
+    <div style={{ fontSize: '2em', fontWeight: 'bold', marginTop: '0.5rem', fontFamily: 'monospace' }}>
+      {remaining}
+    </div>
+  );
+}
+
 function Quiz() {
   const navigate = useNavigate();
 
@@ -38,6 +64,8 @@ function Quiz() {
   const timeLimit = useQuizStore((s) => s.timeLimit);
   const submissionInfo = useQuizStore((s) => s.results);
   const resetQuiz = useQuizStore((s) => s.reset);
+  const allowBack = useQuizStore((s) => s.allowBack);
+  const questionTimeSpent = useQuizStore((s) => s.questionTimeSpent);
   
   // Computed values
   const currentQuestion = useMemo(() => questions[currentIndex], [questions, currentIndex]);
@@ -70,6 +98,35 @@ function Quiz() {
   const isLastQuestion = useMemo(
     () => currentIndex === questions.length - 1,
     [currentIndex, questions.length]
+  );
+  // Is the current question's individual timer fully expired?
+  const isQuestionTimedOut = useMemo(() => {
+    if (!currentQuestion?.id || !currentQuestion?.time_limit) return false;
+    const spent = Number(questionTimeSpent[currentQuestion.id] || 0);
+    return spent >= currentQuestion.time_limit;
+  }, [currentQuestion?.id, currentQuestion?.time_limit, questionTimeSpent]);
+
+  // Track questions that have been answered AND navigated away from.
+  // Only these are locked — tapping an MCQ option on the current question does NOT lock it.
+  const [committedQuestions, setCommittedQuestions] = useState(new Set());
+
+  // Commit the current question (mark as locked) when navigating away
+  const commitCurrentQuestion = useCallback(() => {
+    if (!currentQuestion?.id) return;
+    if (answers[currentQuestion.id] || isQuestionTimedOut) {
+      setCommittedQuestions((prev) => {
+        const next = new Set(prev);
+        next.add(currentQuestion.id);
+        return next;
+      });
+    }
+  }, [currentQuestion?.id, answers, isQuestionTimedOut]);
+
+  // Is the current question locked?
+  // Locked when: (committed — already answered and navigated away) OR (question timer expired)
+  const isCurrentQuestionLocked = useMemo(
+    () => (allowBack && committedQuestions.has(currentQuestion?.id)) || isQuestionTimedOut,
+    [allowBack, committedQuestions, currentQuestion?.id, isQuestionTimedOut]
   );
   const attentionStateRef = useRef('back');
 
@@ -172,19 +229,55 @@ function Quiz() {
     await submitAnswer(currentQuestion.id, finalAnswer);
   }, [currentQuestion, isCurrentQuestionShortAnswer, shortAnswerDraft, answers]);
 
-  // Handle next question (sequential-only)
+  // Per-question timer state (declared early so handlers below can reference it)
+  const [questionStartTime, setQuestionStartTime] = useState(null);
+
+  // Calculate time spent on current question (seconds)
+  const getCurrentQuestionTimeSpent = useCallback(() => {
+    if (!questionStartTime || !currentQuestion?.id) return null;
+    const previouslySpent = Number(questionTimeSpent[currentQuestion.id] || 0);
+    const currentSessionSpent = (Date.now() - questionStartTime) / 1000;
+    return Math.round(previouslySpent + currentSessionSpent);
+  }, [questionStartTime, currentQuestion?.id, questionTimeSpent]);
+
+  // Handle next question
   const handleNext = useCallback(async () => {
-    if (!canProceedCurrentQuestion) {
+    if (!allowBack && !canProceedCurrentQuestion) {
       return;
     }
 
     try {
+      commitCurrentQuestion();
       await finalizeCurrentAnswer();
-      await navigateToQuestion(currentIndex + 1);
+      const timeSpent = getCurrentQuestionTimeSpent();
+      await navigateToQuestion(currentIndex + 1, { timeSpentOnCurrentQuestion: timeSpent });
     } catch (error) {
       console.error('Failed to move to next question:', error);
     }
-  }, [currentIndex, canProceedCurrentQuestion, finalizeCurrentAnswer]);
+  }, [currentIndex, canProceedCurrentQuestion, finalizeCurrentAnswer, getCurrentQuestionTimeSpent, allowBack, commitCurrentQuestion]);
+
+  // Handle skip (allowBack only) - move forward without answering
+  const handleSkip = useCallback(async () => {
+    if (!allowBack) return;
+    try {
+      commitCurrentQuestion();
+      const timeSpent = getCurrentQuestionTimeSpent();
+      await navigateToQuestion(currentIndex + 1, { timeSpentOnCurrentQuestion: timeSpent });
+    } catch (error) {
+      console.error('Failed to skip question:', error);
+    }
+  }, [currentIndex, allowBack, getCurrentQuestionTimeSpent, commitCurrentQuestion]);
+
+  // Handle go back (allowBack only)
+  const handleGoBack = useCallback(async () => {
+    if (!allowBack || currentIndex <= 0) return;
+    try {
+      const timeSpent = getCurrentQuestionTimeSpent();
+      await navigateToQuestion(currentIndex - 1, { timeSpentOnCurrentQuestion: timeSpent });
+    } catch (error) {
+      console.error('Failed to go back:', error);
+    }
+  }, [currentIndex, allowBack, getCurrentQuestionTimeSpent]);
 
   // Handle quiz finish
   const handleFinish = useCallback(async () => {
@@ -194,10 +287,10 @@ function Quiz() {
     const unansweredCount = questions.length - latestAnsweredCount;
 
     if (unansweredCount > 0) {
-      const confirm = window.confirm(
+      const shouldSubmit = window.confirm(
         `You have ${unansweredCount} unanswered question${unansweredCount > 1 ? 's' : ''}. Submit anyway?`
       );
-      if (!confirm) return;
+      if (!shouldSubmit) return;
     }
 
     try {
@@ -219,51 +312,119 @@ function Quiz() {
     await socketFinishQuiz();
   }, [finalizeCurrentAnswer]);
 
-  const handleGoToLobby = useCallback(async () => {
-    await resetQuiz();
-    navigate('/lobby');
-  }, [resetQuiz, navigate]);
+  // Handle direct question navigation (from question number bar)
+  const handleDirectNav = useCallback(async (targetIndex) => {
+    if (targetIndex === currentIndex) return;
+    if (!allowBack) return;
+    const { highestReachedIndex } = useQuizStore.getState();
+    if (targetIndex > highestReachedIndex) return;
+    try {
+      commitCurrentQuestion();
+      const timeSpent = getCurrentQuestionTimeSpent();
+      await navigateToQuestion(targetIndex, { timeSpentOnCurrentQuestion: timeSpent });
+    } catch (error) {
+      console.error('Failed to navigate to question:', error);
+    }
+  }, [currentIndex, allowBack, getCurrentQuestionTimeSpent, commitCurrentQuestion]);
 
   // Per-question timer: auto-advance when individual question time expires
-  const [questionStartTime, setQuestionStartTime] = useState(null);
 
   // Track current question's time_limit
-  const currentQuestionTimeLimit = useMemo(
-    () => currentQuestion?.time_limit || null,
-    [currentQuestion]
-  );
+  // Don't show timer if the question is already timed out or already answered
+  const currentQuestionTimeLimit = useMemo(() => {
+    if (!currentQuestion?.time_limit) return null;
+    // If already timed out, don't show timer
+    const spent = Number(questionTimeSpent[currentQuestion.id] || 0);
+    if (spent >= currentQuestion.time_limit) return null;
+    // If already answered (locked), don't show timer
+    if (allowBack && answers[currentQuestion.id]) return null;
+    return currentQuestion.time_limit;
+  }, [currentQuestion, questionTimeSpent, allowBack, answers]);
 
   // Reset question timer when navigating to a new question
+  // For recovery: offset startTime by previously spent seconds
   useEffect(() => {
     if (status === 'active' && currentQuestion) {
-      setQuestionStartTime(Date.now());
+      const previouslySpentSeconds = Number(questionTimeSpent[currentQuestion.id] || 0);
+      // Offset the start time backwards so Timer calculates correct remaining time
+      setQuestionStartTime(Date.now() - (previouslySpentSeconds * 1000));
     }
   }, [currentIndex, status, currentQuestion?.id]);
 
   // Handle per-question time up
+  // IMPORTANT: Individual timer expiry should NEVER auto-finish the entire quiz.
+  // It only locks that specific question and moves to the next unanswered one.
   const handleQuestionTimeUp = useCallback(async () => {
     console.log(`⏰ Question ${currentIndex + 1} time expired`);
 
+    // Record full time_limit as spent (locks this question)
+    if (currentQuestion?.id && currentQuestion.time_limit) {
+      useQuizStore.getState().updateQuestionTimeSpent(currentQuestion.id, currentQuestion.time_limit);
+    }
+
+    // Save any partial answer
     await finalizeCurrentAnswer();
 
-    if (currentIndex < questions.length - 1) {
-      // Ensure timed-out questions are locked in before moving forward.
-      const latestAnswers = useQuizStore.getState().answers;
-      if (currentQuestion?.id && !latestAnswers[currentQuestion.id]) {
-        await submitAnswer(currentQuestion.id, '');
+    // Submit empty answer if not yet answered (marks it as timed-out)
+    const latestAnswers = useQuizStore.getState().answers;
+    if (currentQuestion?.id && !latestAnswers[currentQuestion.id]) {
+      await submitAnswer(currentQuestion.id, '');
+    }
+
+    // Find the next question to navigate to
+    if (allowBack) {
+      // With allowBack: find the next unanswered, non-timed-out question
+      const updatedAnswers = useQuizStore.getState().answers;
+      const updatedTimes = useQuizStore.getState().questionTimeSpent;
+      let nextIdx = -1;
+
+      // First, try forward from current position
+      for (let i = currentIndex + 1; i < questions.length; i++) {
+        const q = questions[i];
+        if (!q) continue;
+        const isAnswered = !!updatedAnswers[q.id];
+        const isTimedOut = q.time_limit && Number(updatedTimes[q.id] || 0) >= q.time_limit;
+        if (!isAnswered && !isTimedOut) {
+          nextIdx = i;
+          break;
+        }
       }
 
-      // Auto-advance to next question.
-      try {
-        await navigateToQuestion(currentIndex + 1);
-      } catch (error) {
-        console.error('Failed to auto-advance after timer expiry:', error);
+      // Then try backward
+      if (nextIdx === -1) {
+        for (let i = 0; i < currentIndex; i++) {
+          const q = questions[i];
+          if (!q) continue;
+          const isAnswered = !!updatedAnswers[q.id];
+          const isTimedOut = q.time_limit && Number(updatedTimes[q.id] || 0) >= q.time_limit;
+          if (!isAnswered && !isTimedOut) {
+            nextIdx = i;
+            break;
+          }
+        }
       }
+
+      if (nextIdx !== -1) {
+        try {
+          await navigateToQuestion(nextIdx, { timeSpentOnCurrentQuestion: currentQuestion?.time_limit });
+        } catch (error) {
+          console.error('Failed to navigate after timer expiry:', error);
+        }
+      }
+      // If no unanswered questions remain, stay on current (student can click Finish)
     } else {
-      // Last question — auto-finish
-      await socketFinishQuiz();
+      // Without allowBack: move to next sequential question if available
+      if (currentIndex < questions.length - 1) {
+        try {
+          await navigateToQuestion(currentIndex + 1, { timeSpentOnCurrentQuestion: currentQuestion?.time_limit });
+        } catch (error) {
+          console.error('Failed to auto-advance after timer expiry:', error);
+        }
+      }
+      // On last question without allowBack: do NOT auto-finish.
+      // Student stays on the locked question and must click Finish manually.
     }
-  }, [currentIndex, questions.length, currentQuestion, finalizeCurrentAnswer]);
+  }, [currentIndex, questions, currentQuestion, finalizeCurrentAnswer, allowBack]);
 
   // If waiting for quiz to start, show waiting screen
   if (status === 'waiting') {
@@ -339,8 +500,18 @@ function Quiz() {
         <div className="kicked-card">
           <h2>🚫 Removed from Quiz</h2>
           <p>You have been removed from this quiz session.</p>
-          <p>If your teacher restores access, this quiz will resume automatically from where you stopped.</p>
-          <button onClick={() => navigate('/lobby')} className="back-btn">
+          {submissionInfo?.kickUntil && (
+            <div style={{ marginTop: '1rem', padding: '1rem', background: 'rgba(255, 165, 0, 0.1)', borderRadius: '8px', border: '1px solid rgba(255, 165, 0, 0.3)' }}>
+              <p style={{ margin: 0, color: '#ffa500', fontWeight: 'bold' }}>
+                You will be automatically restored in:
+              </p>
+              <KickCountdown until={submissionInfo.kickUntil} />
+            </div>
+          )}
+          {!submissionInfo?.kickUntil && (
+            <p>If your teacher restores access, this quiz will resume automatically from where you stopped.</p>
+          )}
+          <button onClick={() => navigate('/lobby')} className="back-btn" style={{ marginTop: '1.5rem' }}>
             Back to Lobby
           </button>
         </div>
@@ -409,35 +580,74 @@ function Quiz() {
           selectedAnswer={answers[currentQuestion?.id]?.answer}
           onAnswer={handleAnswer}
           onDraftChange={isCurrentQuestionShortAnswer ? setShortAnswerDraft : undefined}
+          locked={isCurrentQuestionLocked}
         />
       </main>
 
       <footer className="quiz-footer">
+        {/* Question number navigation bar (allowBack only) */}
+        {allowBack && questions.length > 0 && (
+          <div className="question-nav-bar">
+            {questions.map((q, idx) => {
+              const isAnswered = !!answers[q?.id];
+              const isCurrent = idx === currentIndex;
+              const highestReached = useQuizStore.getState().highestReachedIndex;
+              const isReachable = idx <= highestReached;
+              const isTimedOut = q?.time_limit && Number(questionTimeSpent[q.id] || 0) >= q.time_limit;
+              let dotClass = 'question-nav-dot';
+              if (isCurrent) dotClass += ' current';
+              else if (isAnswered) dotClass += ' answered';
+              else if (isTimedOut) dotClass += ' timed-out';
+              if (!isReachable) dotClass += ' unreachable';
+              return (
+                <button
+                  key={idx}
+                  className={dotClass}
+                  onClick={() => handleDirectNav(idx)}
+                  disabled={!isReachable}
+                  title={`Question ${idx + 1}${isAnswered ? ' (answered)' : isTimedOut ? ' (timed out)' : ''}`}
+                >
+                  {idx + 1}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         <div className="navigation">
           <span className="question-position">
             Question {currentIndex + 1} of {questions.length}
           </span>
 
-          {isLastQuestion ? (
-            <button
-              onClick={handleFinish}
-              disabled={!canProceedCurrentQuestion}
-              className="nav-btn finish"
-            >
-              Finish Quiz ✓
-            </button>
-          ) : (
-            <button
-              onClick={handleNext}
-              disabled={!canProceedCurrentQuestion}
-              className="nav-btn next"
-            >
-              Next →
-            </button>
-          )}
+          <div className="nav-btn-group">
+            {/* Skip button (allowBack only, when not answered and not last) */}
+            {allowBack && !hasAnsweredCurrentQuestion && !isLastQuestion && (
+              <button onClick={handleSkip} className="nav-btn skip">
+                Skip ⏭
+              </button>
+            )}
+
+            {isLastQuestion ? (
+              <button
+                onClick={handleFinish}
+                disabled={allowBack ? false : !canProceedCurrentQuestion}
+                className="nav-btn finish"
+              >
+                Finish Quiz ✓
+              </button>
+            ) : (
+              <button
+                onClick={handleNext}
+                disabled={allowBack ? (isCurrentQuestionLocked ? false : !canProceedCurrentQuestion) : !canProceedCurrentQuestion}
+                className="nav-btn next"
+              >
+                Next →
+              </button>
+            )}
+          </div>
         </div>
 
-        {!canProceedCurrentQuestion && (
+        {!allowBack && !canProceedCurrentQuestion && (
           <div className="navigation-hint">
             Answer this question to continue.
           </div>

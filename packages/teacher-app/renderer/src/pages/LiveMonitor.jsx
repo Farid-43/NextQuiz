@@ -51,6 +51,37 @@ function shuffleWithRandom(items, randomFn) {
   return list;
 }
 
+function KickCountdown({ until }) {
+  const [remaining, setRemaining] = useState('');
+
+  useEffect(() => {
+    const update = () => {
+      const diff = Math.max(0, Math.ceil((until - Date.now()) / 1000));
+      if (diff <= 0) {
+        setRemaining('Restoring...');
+        return;
+      }
+      const m = Math.floor(diff / 60);
+      const s = diff % 60;
+      setRemaining(`${m}:${String(s).padStart(2, '0')}`);
+    };
+    update();
+    const id = setInterval(update, 1000);
+    return () => clearInterval(id);
+  }, [until]);
+
+  return (
+    <span style={{
+      fontSize: '0.7em',
+      color: '#ffa500',
+      fontWeight: 500,
+      whiteSpace: 'nowrap',
+    }}>
+      {remaining}
+    </span>
+  );
+}
+
 export default function LiveMonitor() {
   const { sessionId } = useParams();
   const navigate = useNavigate();
@@ -67,6 +98,7 @@ export default function LiveMonitor() {
   const [paperVariants, setPaperVariants] = useState([]);
   const [isGeneratingPapers, setIsGeneratingPapers] = useState(false);
   const [isDownloadingAllPapers, setIsDownloadingAllPapers] = useState(false);
+  const [kickPrompt, setKickPrompt] = useState(null);
 
   const socketRef = useRef(null);
   const timerRef = useRef(null);
@@ -190,10 +222,16 @@ export default function LiveMonitor() {
 
     // Student kicked confirmation
     socket.on('student:kicked', (data) => {
-      setNotification({
-        type: 'info',
-        message: `${data.studentName} was removed`,
-      });
+      const msg = data.kickDuration
+        ? `${data.studentName} was removed for ${data.kickDuration} min`
+        : `${data.studentName} was removed`;
+      setNotification({ type: 'info', message: msg });
+      // Update student kick_until if timed kick
+      if (data.kickUntil) {
+        setStudents(prev =>
+          prev.map(s => s.id === data.studentId ? { ...s, status: 'kicked', kick_until: data.kickUntil } : s)
+        );
+      }
     });
 
     socket.on('student:unkicked', (data) => {
@@ -201,6 +239,9 @@ export default function LiveMonitor() {
         type: 'success',
         message: `${data.studentName} was restored`,
       });
+      setStudents(prev =>
+        prev.map(s => s.id === data.studentId ? { ...s, status: 'active', kick_until: null } : s)
+      );
     });
 
     // Session status changes (from our own actions or other sources)
@@ -305,25 +346,36 @@ export default function LiveMonitor() {
     }
   }
 
-  async function handleKickStudent(studentId, studentName) {
-    if (!confirm(`Remove ${studentName} from the quiz?`)) return;
+  function handleKickStudentClick(studentId, studentName) {
+    setKickPrompt({ studentId, studentName });
+  }
+
+  async function confirmKickStudent(minutes) {
+    if (!kickPrompt) return;
+    const { studentId, studentName } = kickPrompt;
+    setKickPrompt(null);
+
     try {
-      await api.delete(`/api/quiz/session/${sessionId}/student/${studentId}`);
+      const queryStr = minutes > 0 ? `?kickDuration=${minutes}` : '';
+      await api.delete(`/api/quiz/session/${sessionId}/student/${studentId}${queryStr}`);
+      const kickUntil = minutes > 0 ? Date.now() + (minutes * 60 * 1000) : null;
       setStudents(prev =>
-        prev.map(s => s.id === studentId ? { ...s, status: 'kicked' } : s)
+        prev.map(s => s.id === studentId ? { ...s, status: 'kicked', kick_until: kickUntil } : s)
       );
-      setNotification({ type: 'info', message: `${studentName} was removed` });
+      const msg = minutes > 0
+        ? `${studentName} was removed for ${minutes} minute${minutes > 1 ? 's' : ''}`
+        : `${studentName} was removed permanently`;
+      setNotification({ type: 'info', message: msg });
     } catch (err) {
       setError(err.message);
     }
   }
 
   async function handleUnkickStudent(studentId, studentName) {
-    if (!confirm(`Allow ${studentName} back into the quiz?`)) return;
     try {
       await api.post(`/api/quiz/session/${sessionId}/student/${studentId}/unkick`);
       setStudents(prev =>
-        prev.map(s => s.id === studentId ? { ...s, status: 'active' } : s)
+        prev.map(s => s.id === studentId ? { ...s, status: 'active', kick_until: null } : s)
       );
       setNotification({ type: 'success', message: `${studentName} can continue now` });
     } catch (err) {
@@ -764,17 +816,22 @@ export default function LiveMonitor() {
                       </td>
                       <td>
                         {student.status === 'kicked' ? (
-                          <button
-                            className="btn btn-ghost btn-sm btn-unkick"
-                            onClick={() => handleUnkickStudent(student.id, student.name)}
-                            title="Restore student"
-                          >
-                            🔓
-                          </button>
+                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
+                            <button
+                              className="btn btn-ghost btn-sm btn-unkick"
+                              onClick={() => handleUnkickStudent(student.id, student.name)}
+                              title="Restore student now"
+                            >
+                              🔓
+                            </button>
+                            {student.kick_until && (
+                              <KickCountdown until={student.kick_until} />
+                            )}
+                          </div>
                         ) : student.status !== 'finished' && (
                           <button
                             className="btn btn-ghost btn-sm btn-kick"
-                            onClick={() => handleKickStudent(student.id, student.name)}
+                            onClick={() => handleKickStudentClick(student.id, student.name)}
                             title="Remove student"
                           >
                             🚫
@@ -789,6 +846,56 @@ export default function LiveMonitor() {
           </div>
         )}
       </div>
+
+      {/* Kick Prompt Modal */}
+      {kickPrompt && (
+        <div className="modal-overlay" style={{
+          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+          backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex',
+          alignItems: 'center', justifyContent: 'center', zIndex: 1000
+        }}>
+          <div className="card" style={{ padding: '20px', minWidth: '300px', backgroundColor: '#1e293b' }}>
+            <h3 style={{ marginTop: 0, marginBottom: '15px' }}>Remove {kickPrompt.studentName}?</h3>
+            <div className="form-group">
+              <label className="form-label">Kick duration in minutes:</label>
+              <input
+                type="number"
+                className="form-input"
+                id="kick-duration-input"
+                defaultValue="5"
+                min="0"
+                style={{ width: '100%' }}
+              />
+              <small className="text-muted" style={{ display: 'block', marginTop: '5px' }}>
+                Leave as 0 for permanent removal.
+              </small>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '20px' }}>
+              <button
+                className="btn btn-ghost"
+                onClick={() => setKickPrompt(null)}
+              >
+                Cancel
+              </button>
+              <button
+                className="btn btn-danger"
+                onClick={() => {
+                  const val = document.getElementById('kick-duration-input').value;
+                  const mins = val.trim() === '' ? 0 : Number(val);
+                  if (Number.isFinite(mins) && mins >= 0) {
+                    confirmKickStudent(mins);
+                  } else {
+                    setError('Please enter a valid number of minutes.');
+                    setKickPrompt(null);
+                  }
+                }}
+              >
+                Remove Student
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Session Info Footer */}
       <div className="monitor-footer">
