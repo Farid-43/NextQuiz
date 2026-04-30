@@ -62,7 +62,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   isElectron: true,
 
   /** Get platform info */
-  platform: process.platform
+  platform: process.platform,
+
+  /**
+   * Force a focus reset on the BrowserWindow.
+   * Call this when input fields become unresponsive.
+   */
+  forceFocusReset: () => ipcRenderer.invoke('force-focus-reset')
 });
 
 console.log('NextQuiz Teacher - Preload script loaded');

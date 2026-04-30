@@ -1016,6 +1016,32 @@ export async function navigateToQuestion(questionIndex, options = {}) {
 }
 
 /**
+ * Sync question time spent to the server (fire-and-forget).
+ * Used on beforeunload and periodically so that if the student disconnects,
+ * the server has up-to-date question time for recovery.
+ * @param {string} questionId - Question ID
+ * @param {number} timeSpentSeconds - Total seconds spent on this question
+ */
+export function syncQuestionTime(questionId, timeSpentSeconds) {
+  if (!questionId || timeSpentSeconds == null) return;
+
+  // Update local store first (always)
+  useQuizStore.getState().updateQuestionTimeSpent(questionId, timeSpentSeconds);
+
+  // Try to send to server (best-effort, no await)
+  if (isRealtimeReady()) {
+    try {
+      socket.emit('student:sync-question-time', {
+        questionId,
+        timeSpent: Math.round(Number(timeSpentSeconds)),
+      });
+    } catch (e) {
+      // Swallow — best effort
+    }
+  }
+}
+
+/**
  * Finish and submit the quiz
  * Results are released after teacher ends the quiz.
  * @returns {Promise} Submit acknowledgement or final results
@@ -1215,6 +1241,7 @@ export default {
   reportAttentionStatus,
   submitAnswer,
   navigateToQuestion,
+  syncQuestionTime,
   finishQuiz,
   flushPendingAnswerSubmissions,
   syncState,

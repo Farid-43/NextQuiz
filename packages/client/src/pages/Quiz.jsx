@@ -12,6 +12,7 @@ import {
   finishQuiz as socketFinishQuiz,
   reportAttentionStatus,
   submitAnswer,
+  syncQuestionTime,
 } from '../services/socket';
 import useAuthStore from '../stores/authStore';
 import useConnectionStore from '../stores/connectionStore';
@@ -232,13 +233,19 @@ function Quiz() {
   // Per-question timer state (declared early so handlers below can reference it)
   const [questionStartTime, setQuestionStartTime] = useState(null);
 
+  // Snapshot of accumulated time at the moment the student entered the current question.
+  // This prevents double-counting: questionStartTime is offset backward by this value,
+  // so we must NOT add it again when computing total time spent.
+  const questionTimeSnapshotRef = useRef(0);
+
   // Calculate time spent on current question (seconds)
   const getCurrentQuestionTimeSpent = useCallback(() => {
     if (!questionStartTime || !currentQuestion?.id) return null;
-    const previouslySpent = Number(questionTimeSpent[currentQuestion.id] || 0);
-    const currentSessionSpent = (Date.now() - questionStartTime) / 1000;
-    return Math.round(previouslySpent + currentSessionSpent);
-  }, [questionStartTime, currentQuestion?.id, questionTimeSpent]);
+    // questionStartTime is already offset backward by the snapshot, so
+    // (Date.now() - questionStartTime) gives the TOTAL time including previous visits.
+    const totalSpent = (Date.now() - questionStartTime) / 1000;
+    return Math.round(totalSpent);
+  }, [questionStartTime, currentQuestion?.id]);
 
   // Handle next question
   const handleNext = useCallback(async () => {
@@ -283,6 +290,12 @@ function Quiz() {
   const handleFinish = useCallback(async () => {
     await finalizeCurrentAnswer();
 
+    // Persist current question time before submitting
+    const timeSpent = getCurrentQuestionTimeSpent();
+    if (timeSpent != null && currentQuestion?.id) {
+      syncQuestionTime(currentQuestion.id, timeSpent);
+    }
+
     const latestAnsweredCount = Object.keys(useQuizStore.getState().answers).length;
     const unansweredCount = questions.length - latestAnsweredCount;
 
@@ -303,7 +316,7 @@ function Quiz() {
         window.alert(err?.message || 'Could not submit quiz right now. Please try again.');
       }
     }
-  }, [questions.length, isConnected, finalizeCurrentAnswer]);
+  }, [questions.length, isConnected, finalizeCurrentAnswer, getCurrentQuestionTimeSpent, currentQuestion?.id]);
 
   // Handle time up (quiz-wide timer)
   const handleTimeUp = useCallback(async () => {
@@ -342,14 +355,67 @@ function Quiz() {
   }, [currentQuestion, questionTimeSpent, allowBack, answers]);
 
   // Reset question timer when navigating to a new question
-  // For recovery: offset startTime by previously spent seconds
+  // For recovery: offset startTime by previously spent seconds.
+  // We read questionTimeSpent directly from the store (not the render closure)
+  // to guarantee we always get the latest value after navigation updates it.
   useEffect(() => {
     if (status === 'active' && currentQuestion) {
-      const previouslySpentSeconds = Number(questionTimeSpent[currentQuestion.id] || 0);
+      const latestTimeSpent = useQuizStore.getState().questionTimeSpent;
+      const previouslySpentSeconds = Number(latestTimeSpent[currentQuestion.id] || 0);
+      // Snapshot the accumulated time so getCurrentQuestionTimeSpent doesn't double-count
+      questionTimeSnapshotRef.current = previouslySpentSeconds;
       // Offset the start time backwards so Timer calculates correct remaining time
       setQuestionStartTime(Date.now() - (previouslySpentSeconds * 1000));
     }
   }, [currentIndex, status, currentQuestion?.id]);
+
+  // Periodically persist current question time to the store (crash recovery).
+  // Also persists on beforeunload so a tab-close/power-off retains the time.
+  useEffect(() => {
+    if (status !== 'active' || !currentQuestion?.id || !currentQuestion?.time_limit) return;
+
+    const persistCurrentTime = () => {
+      if (!questionStartTime) return;
+      const totalSpent = Math.round((Date.now() - questionStartTime) / 1000);
+      if (totalSpent > 0) {
+        useQuizStore.getState().updateQuestionTimeSpent(currentQuestion.id, totalSpent);
+      }
+    };
+
+    // Tick counter for less frequent IndexedDB / server sync
+    let tickCount = 0;
+
+    // Sync to store every 3 seconds
+    const intervalId = setInterval(() => {
+      persistCurrentTime();
+      tickCount++;
+      // Every ~10 ticks (30 seconds), persist to IndexedDB and server for crash recovery
+      if (tickCount % 10 === 0) {
+        useQuizStore.getState().saveStateLocally();
+        const totalSpent = Math.round((Date.now() - questionStartTime) / 1000);
+        if (totalSpent > 0) {
+          syncQuestionTime(currentQuestion.id, totalSpent);
+        }
+      }
+    }, 3000);
+
+    // Also persist on tab close / navigation away
+    const handleBeforeUnload = () => {
+      persistCurrentTime();
+      // Fire-and-forget: send to server so reconnect picks it up
+      syncQuestionTime(currentQuestion.id, Math.round((Date.now() - questionStartTime) / 1000));
+      // Also save to IndexedDB (synchronous best-effort)
+      useQuizStore.getState().saveStateLocally();
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
+    return () => {
+      clearInterval(intervalId);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      // When leaving this question (unmount or question change), persist final time
+      persistCurrentTime();
+    };
+  }, [status, currentQuestion?.id, currentQuestion?.time_limit, questionStartTime]);
 
   // Handle per-question time up
   // IMPORTANT: Individual timer expiry should NEVER auto-finish the entire quiz.

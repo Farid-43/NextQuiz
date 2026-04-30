@@ -353,6 +353,43 @@ function studentHandlers(io, socket) {
   });
 
   // ============================================
+  // student:sync-question-time - Persist question timer progress
+  // ============================================
+  socket.on("student:sync-question-time", ({ questionId, timeSpent }) => {
+    try {
+      if (!socket.sessionId || !questionId || timeSpent == null) return;
+
+      const state = get(
+        "SELECT question_times, question_order, status FROM student_states WHERE session_id = ? AND student_id = ?",
+        [socket.sessionId, user.id]
+      );
+
+      if (!state || state.status !== "active") return;
+
+      const questionOrder = JSON.parse(state.question_order || "[]");
+      if (!questionOrder.includes(questionId)) return;
+
+      const questionTimes = JSON.parse(state.question_times || "{}");
+      const newTime = Math.round(Number(timeSpent));
+      if (!Number.isFinite(newTime) || newTime <= 0) return;
+
+      // Only update if the new time is greater (monotonic increase)
+      const existing = Number(questionTimes[questionId] || 0);
+      if (newTime <= existing) return;
+
+      questionTimes[questionId] = newTime;
+
+      run(
+        "UPDATE student_states SET question_times = ?, last_activity = ? WHERE session_id = ? AND student_id = ?",
+        [JSON.stringify(questionTimes), Date.now(), socket.sessionId, user.id]
+      );
+    } catch (error) {
+      // Best-effort, swallow errors
+      console.error("❌ Error syncing question time:", error);
+    }
+  });
+
+  // ============================================
   // student:finish-quiz - Finish and submit quiz
   // ============================================
   socket.on("student:finish-quiz", async (data, callback) => {

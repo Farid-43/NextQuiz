@@ -18,6 +18,23 @@ let tray = null;
 let serverProcess = null;
 let serverReady = false;
 let serverPort = 3000;
+let focusHealthTimer = null;
+
+/**
+ * Force the renderer's webContents to regain input focus.
+ * This fixes an Electron/Chromium bug on Windows where the internal
+ * focus chain becomes stale after hide→show or after long uptime,
+ * causing all <input>/<textarea> elements to stop accepting focus/clicks.
+ */
+function forceRendererFocus() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  try {
+    // blur + focus cycle resets Chromium's internal focus bookkeeping
+    mainWindow.webContents.focus();
+  } catch (e) {
+    // Window may have been destroyed between the check and the call
+  }
+}
 
 const DEV_RENDERER_URL = 'http://localhost:5174';
 const DEV_RENDERER_RETRY_DELAY_MS = 600;
@@ -161,8 +178,37 @@ function createWindow() {
   });
 
   mainWindow.on('closed', () => {
+    if (focusHealthTimer) {
+      clearInterval(focusHealthTimer);
+      focusHealthTimer = null;
+    }
     mainWindow = null;
   });
+
+  // ── Fix: restore renderer input focus when window regains visibility ──
+  // On Windows, hiding to tray and restoring can corrupt Chromium's
+  // internal focus chain, making all <input> fields unresponsive.
+  mainWindow.on('show', () => {
+    forceRendererFocus();
+  });
+
+  mainWindow.on('restore', () => {
+    forceRendererFocus();
+  });
+
+  mainWindow.on('focus', () => {
+    // Small delay lets Chromium finish its own focus bookkeeping
+    setTimeout(() => forceRendererFocus(), 50);
+  });
+
+  // ── Periodic focus health-check ──
+  // Every 60 s, nudge the renderer focus so the input chain stays alive.
+  // This is a lightweight no-op when focus is already correct.
+  focusHealthTimer = setInterval(() => {
+    if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && mainWindow.isFocused()) {
+      forceRendererFocus();
+    }
+  }, 60_000);
 }
 
 // ============================================
@@ -438,6 +484,20 @@ ipcMain.handle('get-app-info', () => {
     electronVersion: process.versions.electron,
     nodeVersion: process.versions.node
   };
+});
+
+// Let the renderer request a focus reset when it detects inputs are broken
+ipcMain.handle('force-focus-reset', () => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.blur();
+    setTimeout(() => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.focus();
+        mainWindow.webContents.focus();
+      }
+    }, 100);
+  }
+  return true;
 });
 
 // ============================================
