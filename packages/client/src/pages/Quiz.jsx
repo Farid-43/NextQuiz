@@ -67,6 +67,11 @@ function Quiz() {
   const resetQuiz = useQuizStore((s) => s.reset);
   const allowBack = useQuizStore((s) => s.allowBack);
   const questionTimeSpent = useQuizStore((s) => s.questionTimeSpent);
+  const questionTimeSpentRef = useRef(questionTimeSpent);
+
+  useEffect(() => {
+    questionTimeSpentRef.current = questionTimeSpent;
+  }, [questionTimeSpent]);
   
   // Computed values
   const currentQuestion = useMemo(() => questions[currentIndex], [questions, currentIndex]);
@@ -88,14 +93,25 @@ function Quiz() {
     const answer = answers[currentQuestion.id]?.answer;
     return answer == null ? '' : String(answer);
   }, [answers, currentQuestion?.id]);
+  const selectedDrawingData = useMemo(() => {
+    if (!currentQuestion?.id) return '';
+    return answers[currentQuestion.id]?.drawing_data || answers[currentQuestion.id]?.drawingData || '';
+  }, [answers, currentQuestion?.id]);
+  const currentQuestionAllowsCanvas = useMemo(
+    () => currentQuestion?.canvas_enabled === true || Number(currentQuestion?.canvas_enabled || 0) === 1,
+    [currentQuestion]
+  );
   const [shortAnswerDraft, setShortAnswerDraft] = useState('');
   const canProceedCurrentQuestion = useMemo(() => {
     if (!currentQuestion?.id) return false;
+    if (currentQuestionAllowsCanvas && selectedDrawingData) {
+      return true;
+    }
     if (isCurrentQuestionShortAnswer) {
       return shortAnswerDraft.trim().length > 0;
     }
     return hasAnsweredCurrentQuestion;
-  }, [currentQuestion?.id, isCurrentQuestionShortAnswer, shortAnswerDraft, hasAnsweredCurrentQuestion]);
+  }, [currentQuestion?.id, currentQuestionAllowsCanvas, selectedDrawingData, isCurrentQuestionShortAnswer, shortAnswerDraft, hasAnsweredCurrentQuestion]);
   const isLastQuestion = useMemo(
     () => currentIndex === questions.length - 1,
     [currentIndex, questions.length]
@@ -130,6 +146,11 @@ function Quiz() {
     [allowBack, committedQuestions, currentQuestion?.id, isQuestionTimedOut]
   );
   const attentionStateRef = useRef('back');
+
+  const handleGoToLobby = useCallback(async () => {
+    await resetQuiz();
+    navigate('/lobby');
+  }, [resetQuiz, navigate]);
 
   useEffect(() => {
     if (isCurrentQuestionShortAnswer) {
@@ -211,8 +232,17 @@ function Quiz() {
       setShortAnswerDraft(answer == null ? '' : String(answer));
       return;
     }
-    await submitAnswer(currentQuestion.id, answer);
-  }, [currentQuestion, isCurrentQuestionShortAnswer]);
+    await submitAnswer(currentQuestion.id, answer, { drawingData: selectedDrawingData || null });
+  }, [currentQuestion, isCurrentQuestionShortAnswer, selectedDrawingData]);
+
+  const handleDrawingChange = useCallback(async (drawingData) => {
+    if (!currentQuestion || !currentQuestionAllowsCanvas) return;
+    const existingAnswer = useQuizStore.getState().answers[currentQuestion.id]?.answer;
+    const answerValue = isCurrentQuestionShortAnswer
+      ? (existingAnswer ?? shortAnswerDraft)
+      : (existingAnswer ?? '');
+    await submitAnswer(currentQuestion.id, answerValue, { drawingData: drawingData || null });
+  }, [currentQuestion, currentQuestionAllowsCanvas, isCurrentQuestionShortAnswer, shortAnswerDraft]);
 
   const finalizeCurrentAnswer = useCallback(async () => {
     if (!currentQuestion || !isCurrentQuestionShortAnswer) {
@@ -223,12 +253,16 @@ function Quiz() {
     const existingAnswer = answers[currentQuestion.id]?.answer;
     const existingText = existingAnswer == null ? '' : String(existingAnswer);
 
-    if (finalAnswer.trim().length === 0 || existingText === finalAnswer) {
+    if (finalAnswer.trim().length === 0 && !selectedDrawingData) {
       return;
     }
 
-    await submitAnswer(currentQuestion.id, finalAnswer);
-  }, [currentQuestion, isCurrentQuestionShortAnswer, shortAnswerDraft, answers]);
+    if (existingText === finalAnswer && !selectedDrawingData) {
+      return;
+    }
+
+    await submitAnswer(currentQuestion.id, finalAnswer, { drawingData: selectedDrawingData || null });
+  }, [currentQuestion, isCurrentQuestionShortAnswer, shortAnswerDraft, answers, selectedDrawingData]);
 
   // Per-question timer state (declared early so handlers below can reference it)
   const [questionStartTime, setQuestionStartTime] = useState(null);
@@ -240,12 +274,22 @@ function Quiz() {
 
   // Calculate time spent on current question (seconds)
   const getCurrentQuestionTimeSpent = useCallback(() => {
-    if (!questionStartTime || !currentQuestion?.id) return null;
+    if (!currentQuestion?.id) return null;
+    const storedSpent = Number(questionTimeSpentRef.current[currentQuestion.id] || 0);
+    if (!questionStartTime) return Math.ceil(storedSpent);
     // questionStartTime is already offset backward by the snapshot, so
     // (Date.now() - questionStartTime) gives the TOTAL time including previous visits.
     const totalSpent = (Date.now() - questionStartTime) / 1000;
-    return Math.round(totalSpent);
+    return Math.max(Math.ceil(storedSpent), Math.ceil(totalSpent));
   }, [questionStartTime, currentQuestion?.id]);
+
+  const persistCurrentQuestionTime = useCallback((overrideSeconds = null) => {
+    if (!currentQuestion?.id) return null;
+    const timeSpent = overrideSeconds ?? getCurrentQuestionTimeSpent();
+    if (timeSpent == null) return null;
+    syncQuestionTime(currentQuestion.id, timeSpent);
+    return timeSpent;
+  }, [currentQuestion?.id, getCurrentQuestionTimeSpent]);
 
   // Handle next question
   const handleNext = useCallback(async () => {
@@ -256,45 +300,42 @@ function Quiz() {
     try {
       commitCurrentQuestion();
       await finalizeCurrentAnswer();
-      const timeSpent = getCurrentQuestionTimeSpent();
+      const timeSpent = persistCurrentQuestionTime();
       await navigateToQuestion(currentIndex + 1, { timeSpentOnCurrentQuestion: timeSpent });
     } catch (error) {
       console.error('Failed to move to next question:', error);
     }
-  }, [currentIndex, canProceedCurrentQuestion, finalizeCurrentAnswer, getCurrentQuestionTimeSpent, allowBack, commitCurrentQuestion]);
+  }, [currentIndex, canProceedCurrentQuestion, finalizeCurrentAnswer, persistCurrentQuestionTime, allowBack, commitCurrentQuestion]);
 
   // Handle skip (allowBack only) - move forward without answering
   const handleSkip = useCallback(async () => {
     if (!allowBack) return;
     try {
       commitCurrentQuestion();
-      const timeSpent = getCurrentQuestionTimeSpent();
+      const timeSpent = persistCurrentQuestionTime();
       await navigateToQuestion(currentIndex + 1, { timeSpentOnCurrentQuestion: timeSpent });
     } catch (error) {
       console.error('Failed to skip question:', error);
     }
-  }, [currentIndex, allowBack, getCurrentQuestionTimeSpent, commitCurrentQuestion]);
+  }, [currentIndex, allowBack, persistCurrentQuestionTime, commitCurrentQuestion]);
 
   // Handle go back (allowBack only)
   const handleGoBack = useCallback(async () => {
     if (!allowBack || currentIndex <= 0) return;
     try {
-      const timeSpent = getCurrentQuestionTimeSpent();
+      const timeSpent = persistCurrentQuestionTime();
       await navigateToQuestion(currentIndex - 1, { timeSpentOnCurrentQuestion: timeSpent });
     } catch (error) {
       console.error('Failed to go back:', error);
     }
-  }, [currentIndex, allowBack, getCurrentQuestionTimeSpent]);
+  }, [currentIndex, allowBack, persistCurrentQuestionTime]);
 
   // Handle quiz finish
   const handleFinish = useCallback(async () => {
     await finalizeCurrentAnswer();
 
     // Persist current question time before submitting
-    const timeSpent = getCurrentQuestionTimeSpent();
-    if (timeSpent != null && currentQuestion?.id) {
-      syncQuestionTime(currentQuestion.id, timeSpent);
-    }
+    persistCurrentQuestionTime();
 
     const latestAnsweredCount = Object.keys(useQuizStore.getState().answers).length;
     const unansweredCount = questions.length - latestAnsweredCount;
@@ -316,14 +357,15 @@ function Quiz() {
         window.alert(err?.message || 'Could not submit quiz right now. Please try again.');
       }
     }
-  }, [questions.length, isConnected, finalizeCurrentAnswer, getCurrentQuestionTimeSpent, currentQuestion?.id]);
+  }, [questions.length, isConnected, finalizeCurrentAnswer, persistCurrentQuestionTime]);
 
   // Handle time up (quiz-wide timer)
   const handleTimeUp = useCallback(async () => {
     console.log('⏰ Time is up!');
     await finalizeCurrentAnswer();
+    persistCurrentQuestionTime();
     await socketFinishQuiz();
-  }, [finalizeCurrentAnswer]);
+  }, [finalizeCurrentAnswer, persistCurrentQuestionTime]);
 
   // Handle direct question navigation (from question number bar)
   const handleDirectNav = useCallback(async (targetIndex) => {
@@ -333,12 +375,12 @@ function Quiz() {
     if (targetIndex > highestReachedIndex) return;
     try {
       commitCurrentQuestion();
-      const timeSpent = getCurrentQuestionTimeSpent();
+      const timeSpent = persistCurrentQuestionTime();
       await navigateToQuestion(targetIndex, { timeSpentOnCurrentQuestion: timeSpent });
     } catch (error) {
       console.error('Failed to navigate to question:', error);
     }
-  }, [currentIndex, allowBack, getCurrentQuestionTimeSpent, commitCurrentQuestion]);
+  }, [currentIndex, allowBack, persistCurrentQuestionTime, commitCurrentQuestion]);
 
   // Per-question timer: auto-advance when individual question time expires
 
@@ -349,10 +391,10 @@ function Quiz() {
     // If already timed out, don't show timer
     const spent = Number(questionTimeSpent[currentQuestion.id] || 0);
     if (spent >= currentQuestion.time_limit) return null;
-    // If already answered (locked), don't show timer
-    if (allowBack && answers[currentQuestion.id]) return null;
+    // If locked, don't show timer
+    if (isCurrentQuestionLocked) return null;
     return currentQuestion.time_limit;
-  }, [currentQuestion, questionTimeSpent, allowBack, answers]);
+  }, [currentQuestion, questionTimeSpent, isCurrentQuestionLocked]);
 
   // Reset question timer when navigating to a new question
   // For recovery: offset startTime by previously spent seconds.
@@ -376,9 +418,9 @@ function Quiz() {
 
     const persistCurrentTime = () => {
       if (!questionStartTime) return;
-      const totalSpent = Math.round((Date.now() - questionStartTime) / 1000);
+      const totalSpent = Math.ceil((Date.now() - questionStartTime) / 1000);
       if (totalSpent > 0) {
-        useQuizStore.getState().updateQuestionTimeSpent(currentQuestion.id, totalSpent);
+        syncQuestionTime(currentQuestion.id, totalSpent);
       }
     };
 
@@ -392,7 +434,7 @@ function Quiz() {
       // Every ~10 ticks (30 seconds), persist to IndexedDB and server for crash recovery
       if (tickCount % 10 === 0) {
         useQuizStore.getState().saveStateLocally();
-        const totalSpent = Math.round((Date.now() - questionStartTime) / 1000);
+        const totalSpent = Math.ceil((Date.now() - questionStartTime) / 1000);
         if (totalSpent > 0) {
           syncQuestionTime(currentQuestion.id, totalSpent);
         }
@@ -403,7 +445,7 @@ function Quiz() {
     const handleBeforeUnload = () => {
       persistCurrentTime();
       // Fire-and-forget: send to server so reconnect picks it up
-      syncQuestionTime(currentQuestion.id, Math.round((Date.now() - questionStartTime) / 1000));
+      syncQuestionTime(currentQuestion.id, Math.ceil((Date.now() - questionStartTime) / 1000));
       // Also save to IndexedDB (synchronous best-effort)
       useQuizStore.getState().saveStateLocally();
     };
@@ -425,7 +467,7 @@ function Quiz() {
 
     // Record full time_limit as spent (locks this question)
     if (currentQuestion?.id && currentQuestion.time_limit) {
-      useQuizStore.getState().updateQuestionTimeSpent(currentQuestion.id, currentQuestion.time_limit);
+      persistCurrentQuestionTime(currentQuestion.time_limit);
     }
 
     // Save any partial answer
@@ -490,7 +532,7 @@ function Quiz() {
       // On last question without allowBack: do NOT auto-finish.
       // Student stays on the locked question and must click Finish manually.
     }
-  }, [currentIndex, questions, currentQuestion, finalizeCurrentAnswer, allowBack]);
+  }, [currentIndex, questions, currentQuestion, finalizeCurrentAnswer, allowBack, persistCurrentQuestionTime]);
 
   // If waiting for quiz to start, show waiting screen
   if (status === 'waiting') {
@@ -644,8 +686,10 @@ function Quiz() {
           index={currentIndex}
           total={questions.length}
           selectedAnswer={answers[currentQuestion?.id]?.answer}
+          selectedDrawingData={selectedDrawingData}
           onAnswer={handleAnswer}
           onDraftChange={isCurrentQuestionShortAnswer ? setShortAnswerDraft : undefined}
+          onDrawingChange={handleDrawingChange}
           locked={isCurrentQuestionLocked}
         />
       </main>

@@ -121,10 +121,25 @@ function createWindow() {
 
       const currentUrl = mainWindow.webContents.getURL() || '';
       if (currentUrl.startsWith(DEV_RENDERER_URL)) {
-        // Renderer is actually available now.
-        clearRetryTimer();
-        clearWatchdog();
-        retryCount = 0;
+        mainWindow.webContents.executeJavaScript(
+          "Boolean(document.getElementById('root'))",
+          true
+        ).then((hasRoot) => {
+          if (!mainWindow || mainWindow.isDestroyed()) return;
+          if (hasRoot) {
+            // Renderer is actually available now.
+            clearRetryTimer();
+            clearWatchdog();
+            retryCount = 0;
+            return;
+          }
+
+          console.warn('Renderer loaded without #root, reloading dev renderer...');
+          scheduleRetry('renderer root missing');
+        }).catch((error) => {
+          console.warn(`Could not verify renderer root: ${error.message}`);
+          scheduleRetry('renderer root check failed');
+        });
         return;
       }
 
@@ -527,6 +542,11 @@ app.on('second-instance', () => {
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.show();
     mainWindow.focus();
+    if (process.env.NODE_ENV === 'development') {
+      mainWindow.loadURL(DEV_RENDERER_URL).catch((error) => {
+        console.warn(`Could not reload dev renderer on second launch: ${error.message}`);
+      });
+    }
   }
 });
 

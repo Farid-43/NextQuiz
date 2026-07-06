@@ -169,6 +169,7 @@ function runMigrations() {
     { name: 'image_width', sql: "ALTER TABLE questions ADD COLUMN image_width INTEGER DEFAULT NULL" },
     { name: 'image_height', sql: "ALTER TABLE questions ADD COLUMN image_height INTEGER DEFAULT NULL" },
     { name: 'image_hash', sql: "ALTER TABLE questions ADD COLUMN image_hash TEXT DEFAULT NULL" },
+    { name: 'canvas_enabled', sql: "ALTER TABLE questions ADD COLUMN canvas_enabled INTEGER DEFAULT 0" },
   ];
 
   for (const col of imageColumns) {

@@ -4,12 +4,24 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import '../styles/Question.css';
+import DrawingCanvas from './DrawingCanvas';
 import QuestionImage from './QuestionImage';
 
-function Question({ question, index, total, selectedAnswer, onAnswer, onDraftChange, locked = false }) {
+function Question({
+  question,
+  index,
+  total,
+  selectedAnswer,
+  selectedDrawingData = '',
+  onAnswer,
+  onDraftChange,
+  onDrawingChange,
+  locked = false,
+}) {
   const [localAnswer, setLocalAnswer] = useState(selectedAnswer || '');
   const questionType = question?.type || question?.question_type;
   const isShortAnswerQuestion = questionType === 'short_answer';
+  const hasDrawingCanvas = question?.canvas_enabled === true || Number(question?.canvas_enabled || 0) === 1;
 
   // Reset local answer when question changes
   useEffect(() => {
@@ -170,13 +182,21 @@ function Question({ question, index, total, selectedAnswer, onAnswer, onDraftCha
         {renderOptions()}
       </div>
 
-      {locked && selectedAnswer !== undefined && selectedAnswer !== null && selectedAnswer !== '' && (
+      {hasDrawingCanvas && (
+        <DrawingCanvas
+          value={selectedDrawingData}
+          onChange={onDrawingChange}
+          locked={locked}
+        />
+      )}
+
+      {locked && ((selectedAnswer !== undefined && selectedAnswer !== null && selectedAnswer !== '') || selectedDrawingData) && (
         <div className="answer-locked-notice">
           🔒 Answer locked — cannot be changed
         </div>
       )}
 
-      {!locked && selectedAnswer !== undefined && selectedAnswer !== null && selectedAnswer !== '' && (
+      {!locked && ((selectedAnswer !== undefined && selectedAnswer !== null && selectedAnswer !== '') || selectedDrawingData) && (
         <div className="answer-saved">
           ✓ Answer saved
         </div>

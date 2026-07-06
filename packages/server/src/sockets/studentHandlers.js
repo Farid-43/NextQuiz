@@ -100,7 +100,7 @@ function studentHandlers(io, socket) {
       for (const qId of state.question_order) {
         const question = get(
           `SELECT id, type, question_text, options, time_limit, points,
-                  image_path, image_alt, image_width, image_height
+                  image_path, image_alt, image_width, image_height, canvas_enabled
            FROM questions WHERE id = ?`,
           [qId]
         );
@@ -117,6 +117,7 @@ function studentHandlers(io, socket) {
             image_alt: question.image_alt || null,
             image_width: question.image_width || null,
             image_height: question.image_height || null,
+            canvas_enabled: question.canvas_enabled === true || Number(question.canvas_enabled || 0) === 1,
             image_url: question.image_path 
               ? `/media/questions/${question.image_path}` 
               : null,
@@ -171,7 +172,7 @@ function studentHandlers(io, socket) {
   // ============================================
   // student:submit-answer - Submit an answer
   // ============================================
-  socket.on("student:submit-answer", async ({ questionId, answer }, callback) => {
+  socket.on("student:submit-answer", async ({ questionId, answer, drawingData, drawing_data }, callback) => {
     try {
       if (!socket.sessionId) {
         return callback?.({ success: false, error: "Not in a session" });
@@ -181,7 +182,8 @@ function studentHandlers(io, socket) {
         return callback?.({ success: false, error: "Question ID is required" });
       }
       
-      if (answer === undefined || answer === null) {
+      const submittedDrawingData = drawingData ?? drawing_data;
+      if ((answer === undefined || answer === null) && !submittedDrawingData) {
         return callback?.({ success: false, error: "Answer is required" });
       }
       
@@ -203,7 +205,8 @@ function studentHandlers(io, socket) {
         socket.sessionId,
         user.id,
         questionId,
-        answer.toString()
+        answer == null ? "" : answer.toString(),
+        { drawingData: submittedDrawingData }
       );
       
       // Notify teacher of answer submission
@@ -370,7 +373,7 @@ function studentHandlers(io, socket) {
       if (!questionOrder.includes(questionId)) return;
 
       const questionTimes = JSON.parse(state.question_times || "{}");
-      const newTime = Math.round(Number(timeSpent));
+      const newTime = Math.ceil(Number(timeSpent));
       if (!Number.isFinite(newTime) || newTime <= 0) return;
 
       // Only update if the new time is greater (monotonic increase)
@@ -418,6 +421,14 @@ function studentHandlers(io, socket) {
             recovered: true,
           });
         }
+      }
+
+      if (data?.localQuestionTimes && typeof data.localQuestionTimes === "object") {
+        stateManager.syncRecoveredQuestionTimes(
+          socket.sessionId,
+          user.id,
+          data.localQuestionTimes
+        );
       }
       
       const result = stateManager.finishQuiz(socket.sessionId, user.id);
@@ -523,6 +534,14 @@ function studentHandlers(io, socket) {
           });
         }
       }
+
+      if (data?.localQuestionTimes && typeof data.localQuestionTimes === "object") {
+        stateManager.syncRecoveredQuestionTimes(
+          socket.sessionId,
+          user.id,
+          data.localQuestionTimes
+        );
+      }
       
       let recovered = stateManager.recoverStudentState(socket.sessionId, user.id);
       let finalResults = null;
@@ -589,7 +608,7 @@ function studentHandlers(io, socket) {
       
       const question = get(
         `SELECT id, type, question_text, options, time_limit, points,
-                image_path, image_alt, image_width, image_height
+                image_path, image_alt, image_width, image_height, canvas_enabled
          FROM questions WHERE id = ?`,
         [questionId]
       );
@@ -612,6 +631,7 @@ function studentHandlers(io, socket) {
           image_alt: question.image_alt || null,
           image_width: question.image_width || null,
           image_height: question.image_height || null,
+          canvas_enabled: question.canvas_enabled === true || Number(question.canvas_enabled || 0) === 1,
           image_url: question.image_path 
             ? `/media/questions/${question.image_path}` 
             : null,

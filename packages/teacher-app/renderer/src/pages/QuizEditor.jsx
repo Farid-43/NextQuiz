@@ -67,8 +67,8 @@ export default function QuizEditor() {
     settings: {
       timeLimit: null,
       shuffleQuestions: true,
-      showResults: true,
-      allowBack: true,
+      showResults: false,
+      allowBack: false,
     },
   });
   const [questions, setQuestions] = useState([]);
@@ -103,8 +103,8 @@ export default function QuizEditor() {
     return {
       timeLimit: settings?.timeLimit || null,
       shuffleQuestions: settings?.shuffleQuestions ?? true,
-      showResults: settings?.showResults ?? true,
-      allowBack: settings?.allowBack ?? true,
+      showResults: settings?.showResults ?? false,
+      allowBack: settings?.allowBack ?? false,
     };
   }
 
@@ -501,6 +501,9 @@ export default function QuizEditor() {
                                 )}
                                 {(question.image_path || question.image_url) && (
                                   <span>🖼 Image</span>
+                                )}
+                                {question.canvas_enabled && (
+                                  <span>Canvas</span>
                                 )}
                                 {question.type === 'multiple_choice' && (
                                   <span>

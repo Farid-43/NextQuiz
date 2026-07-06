@@ -79,6 +79,7 @@ export default function QuestionForm({ question, onSave, onClose }) {
   const [imageRemoved, setImageRemoved] = useState(false);
   const [imageAlt, setImageAlt] = useState('');
   const [imageError, setImageError] = useState(null);
+  const [canvasEnabled, setCanvasEnabled] = useState(false);
 
   useEffect(() => {
     if (question) {
@@ -107,6 +108,7 @@ export default function QuestionForm({ question, onSave, onClose }) {
       setExistingImage(existing);
       setImagePreview(existing?.url || null);
       setImageAlt(question.image_alt || '');
+      setCanvasEnabled(question.canvas_enabled === true || Number(question.canvas_enabled || 0) === 1);
       setImageRemoved(false);
       setImageFile(null);
       setImageError(null);
@@ -126,6 +128,7 @@ export default function QuestionForm({ question, onSave, onClose }) {
     setImageRemoved(false);
     setImageAlt('');
     setImageError(null);
+    setCanvasEnabled(false);
   }, [question]);
 
   useEffect(() => {
@@ -346,6 +349,7 @@ export default function QuestionForm({ question, onSave, onClose }) {
         image_width: imageMeta.image_width,
         image_height: imageMeta.image_height,
         image_hash: imageMeta.image_hash,
+        canvas_enabled: canvasEnabled,
       };
 
       await onSave(data);
@@ -486,6 +490,18 @@ export default function QuestionForm({ question, onSave, onClose }) {
               <small className="text-muted question-form-hint">
                 Alt text helps if the image cannot be displayed and improves accessibility.
               </small>
+            </div>
+
+            <div className="form-group" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <input
+                type="checkbox"
+                id="canvasEnabled"
+                checked={canvasEnabled}
+                onChange={(e) => setCanvasEnabled(e.target.checked)}
+              />
+              <label htmlFor="canvasEnabled" style={{ cursor: 'pointer' }}>
+                Enable drawing canvas for student answer
+              </label>
             </div>
 
             {/* Multiple Choice Options */}

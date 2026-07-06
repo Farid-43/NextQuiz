@@ -11,6 +11,9 @@ import '../styles/Results.css';
 
 function resolveImageUrl(pathOrUrl) {
   if (!pathOrUrl || typeof pathOrUrl !== 'string') return null;
+  if (pathOrUrl.startsWith('data:')) {
+    return pathOrUrl;
+  }
   if (pathOrUrl.startsWith('http://') || pathOrUrl.startsWith('https://')) {
     return pathOrUrl;
   }
@@ -189,6 +192,7 @@ function Results() {
     const studentAns = item.student_answer ?? item.yourAnswer ?? '';
     const correctAns = item.correct_answer ?? item.correctAnswer ?? '';
     const isCorrect = item.is_correct ?? item.correct ?? false;
+    const drawingData = item.drawing_data || item.drawingData || null;
 
     // Format the answer for display (handle object options like {label, text})
     const formatAnswer = (ans) => {
@@ -218,7 +222,10 @@ function Results() {
         q?.image_url || q?.imageUrl || item.image_url || item.imageUrl || q?.image_path || item.image_path
       ),
       questionImageAlt: q?.image_alt || q?.imageAlt || item.image_alt || item.imageAlt || null,
-      yourAnswer: resolveOptionText(studentAns, q),
+      yourAnswer: drawingData && (studentAns === null || studentAns === undefined || studentAns === '')
+        ? 'Drawing submitted'
+        : resolveOptionText(studentAns, q),
+      drawingData,
       correctAnswer: resolveOptionText(correctAns, q),
       correct: isCorrect,
       points: item.points ?? 0,
@@ -382,6 +389,17 @@ function Results() {
                     <p className={item.type === 'short_answer' ? 'answer-multiline' : ''}>
                       {item.yourAnswer}
                     </p>
+                    {item.drawingData && (
+                      <div className="results-drawing-wrap">
+                        <img
+                          src={item.drawingData}
+                          alt="Your drawing answer"
+                          className="results-drawing-image"
+                          loading="lazy"
+                          decoding="async"
+                        />
+                      </div>
+                    )}
                     {item.needsReview ? (
                       <p className="pending-review" style={{ color: '#ffab00', fontStyle: 'italic' }}>
                         Pending teacher review

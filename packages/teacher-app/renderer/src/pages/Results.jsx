@@ -52,6 +52,9 @@ function addWrappedText(doc, text, x, y, maxWidth, lineHeight = 6) {
 
 function toAbsoluteImageUrl(pathOrUrl) {
   if (!pathOrUrl || typeof pathOrUrl !== 'string') return null;
+  if (pathOrUrl.startsWith('data:')) {
+    return pathOrUrl;
+  }
   if (pathOrUrl.startsWith('http://') || pathOrUrl.startsWith('https://')) {
     return pathOrUrl;
   }
@@ -319,6 +322,9 @@ export default function Results() {
 
         y = addWrappedText(doc, answer.question_text || `Question ${index + 1}`, margin + 3, y + 8, contentWidth - 6, 5);
         y = addWrappedText(doc, `Student answer: ${answerText(answer.student_answer)}`, margin + 3, y + 2, contentWidth - 6, 5);
+        if (answer.drawing_data || answer.drawingData) {
+          y = addWrappedText(doc, 'Drawing answer: submitted', margin + 3, y + 2, contentWidth - 6, 5);
+        }
         y = addWrappedText(doc, `Correct answer: ${correctAnswerText(answer.correct_answer)}`, margin + 3, y + 2, contentWidth - 6, 5);
         y = addWrappedText(
           doc,
@@ -676,8 +682,9 @@ function StudentRow({ student, rank, expanded, onToggle, onDownload, onGrade, fo
                 const needsReview = a.needs_review;
                 const imageUrl = toAbsoluteImageUrl(a.image_url || a.image_path);
                 const imageAlt = a.image_alt || a.question_text || `Question ${i + 1} image`;
+                const drawingUrl = toAbsoluteImageUrl(a.drawing_data || a.drawingData);
                 const studentAnswerText = a.student_answer == null || a.student_answer === ''
-                  ? 'No answer'
+                  ? drawingUrl ? 'Drawing submitted' : 'No answer'
                   : String(a.student_answer);
                 const correctAnswerText = a.correct_answer == null || a.correct_answer === ''
                   ? 'No correct answer set'
@@ -715,6 +722,12 @@ function StudentRow({ student, rank, expanded, onToggle, onDownload, onGrade, fo
                               {studentAnswerText}
                             </div>
                           </div>
+                          {drawingUrl && (
+                            <div style={{ marginTop: 6 }}>
+                              <div style={{ fontWeight: 500, fontSize: '0.86em' }}>Drawing answer:</div>
+                              <ReviewImage src={drawingUrl} alt="Student drawing answer" />
+                            </div>
+                          )}
                           {a.correct_answer != null && String(a.correct_answer).trim() !== '' && (
                             <div style={{ marginTop: 2, fontSize: '0.86em', color: '#d9e6ff' }}>
                               <div>Teacher expected answer:</div>
@@ -774,6 +787,12 @@ function StudentRow({ student, rank, expanded, onToggle, onDownload, onGrade, fo
                         <div style={{ marginTop: 6, fontSize: '0.86em' }}>
                           Student answer: <strong>{studentAnswerText}</strong>
                         </div>
+                        {drawingUrl && (
+                          <div style={{ marginTop: 6 }}>
+                            <div style={{ fontSize: '0.86em', fontWeight: 500 }}>Drawing answer:</div>
+                            <ReviewImage src={drawingUrl} alt="Student drawing answer" />
+                          </div>
+                        )}
                         {!a.correct && (
                           <div style={{ marginTop: 2, fontSize: '0.86em', color: '#ffd2d2' }}>
                             Correct answer: <strong>{correctAnswerText}</strong>

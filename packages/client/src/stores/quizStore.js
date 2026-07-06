@@ -119,8 +119,9 @@ const useQuizStore = create((set, get) => ({
    * @param {any} answer - Answer value (string, array for multiple choice, etc.)
    * @param {boolean} isOnline - Whether currently connected to server
    */
-  submitAnswer: async (questionId, answer, isOnline = true) => {
+  submitAnswer: async (questionId, answer, isOnline = true, metadata = {}) => {
     const { answers } = get();
+    const drawingData = metadata.drawing_data || metadata.drawingData || null;
     
     // Create answer object with metadata
     const answerObj = {
@@ -128,6 +129,10 @@ const useQuizStore = create((set, get) => ({
       timestamp: Date.now(),
       synced: isOnline, // Mark as synced if online
     };
+
+    if (drawingData) {
+      answerObj.drawing_data = drawingData;
+    }
 
     // Update state
     const newAnswers = {
@@ -137,13 +142,14 @@ const useQuizStore = create((set, get) => ({
     set({ answers: newAnswers });
 
     // Save to IndexedDB immediately (crash protection)
-    await saveAnswerToDb(questionId, answer);
+    await saveAnswerToDb(questionId, answer, { drawing_data: drawingData });
 
     // If offline, queue for later sync
     if (!isOnline) {
       await queueAction('student:submit-answer', {
         questionId,
         answer,
+        drawingData,
         timestamp: answerObj.timestamp,
       });
       console.log('📤 Answer queued for sync:', questionId);

@@ -300,7 +300,7 @@ export async function updateQuizState(updates) {
  * @param {string} questionId - Question ID
  * @param {any} answer - The answer value
  */
-export async function saveAnswer(questionId, answer) {
+export async function saveAnswer(questionId, answer, metadata = {}) {
   const state = await getQuizState();
   if (state) {
     const answers = state.answers || {};
@@ -309,6 +309,9 @@ export async function saveAnswer(questionId, answer) {
       timestamp: Date.now(),
       synced: false,
     };
+    if (metadata.drawing_data || metadata.drawingData) {
+      answers[questionId].drawing_data = metadata.drawing_data || metadata.drawingData;
+    }
     await db.quizState.update(1, {
       answers,
       savedAt: Date.now(),

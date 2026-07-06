@@ -115,6 +115,16 @@ function initializeSockets(io) {
     const userKey = toUserKey(user.id);
     const existingSocketId = userToSocket.get(userKey);
     if (existingSocketId && existingSocketId !== socket.id) {
+      if (user.role === "student") {
+        const existingSocket = io.sockets.sockets.get(existingSocketId);
+        if (existingSocket) {
+          existingSocket.emit("auth:replaced", {
+            message: "This account was opened in another tab or device.",
+            timestamp: Date.now(),
+          });
+          existingSocket.disconnect(true);
+        }
+      }
       // User reconnected with new socket, clean up old mapping
       socketToUser.delete(existingSocketId);
       console.log(`🔄 ${user.name} reconnected (old socket: ${existingSocketId})`);

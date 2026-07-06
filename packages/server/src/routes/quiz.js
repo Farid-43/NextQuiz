@@ -196,9 +196,9 @@ async function quizRoutes(fastify, options) {
     const quizSettings = {
       timeLimit: settings?.timeLimit || null, // Total quiz time in seconds (null = no limit)
       shuffleQuestions: settings?.shuffleQuestions ?? true,
-      showResults: settings?.showResults ?? true,
+      showResults: settings?.showResults ?? false,
       passingScore: settings?.passingScore || 50, // Percentage
-      allowBack: settings?.allowBack ?? true, // Allow navigating back to previous questions
+      allowBack: settings?.allowBack ?? false, // Allow navigating back to previous questions
     };
 
     run(
@@ -274,7 +274,8 @@ async function quizRoutes(fastify, options) {
     // Get questions
     const questions = all(
       `SELECT id, type, question_text, options, correct_answer, time_limit, points, order_index,
-              image_path, image_alt, image_mime, image_size, image_width, image_height, image_hash
+              image_path, image_alt, image_mime, image_size, image_width, image_height, image_hash,
+              canvas_enabled
        FROM questions
        WHERE quiz_id = ?
        ORDER BY order_index ASC`,
@@ -292,6 +293,7 @@ async function quizRoutes(fastify, options) {
       image_width: q.image_width || null,
       image_height: q.image_height || null,
       image_hash: q.image_hash || null,
+      canvas_enabled: q.canvas_enabled === true || Number(q.canvas_enabled || 0) === 1,
       image_url: q.image_path ? `/media/questions/${q.image_path}` : null,
     }));
 
@@ -1025,7 +1027,7 @@ async function quizRoutes(fastify, options) {
     // Get questions for this quiz
     const questions = all(
       `SELECT id, type, question_text, correct_answer, points, order_index, options,
-              image_path, image_alt, image_width, image_height
+              image_path, image_alt, image_width, image_height, canvas_enabled
        FROM questions WHERE quiz_id = ? ORDER BY order_index ASC`,
       [session.quiz_id]
     );
@@ -1062,7 +1064,8 @@ async function quizRoutes(fastify, options) {
 
         const isShortAnswer = q.type === 'short_answer';
         const hasAnswer = studentAnswer && studentAnswer.answer != null && studentAnswer.answer !== '';
-        const needsReview = isShortAnswer && hasAnswer && !isExactMatch && !manualGrade;
+        const hasDrawing = !!studentAnswer?.drawing_data;
+        const needsReview = isShortAnswer && (hasAnswer || hasDrawing) && !isExactMatch && !manualGrade;
 
         let isCorrect;
         let pointsEarned;
@@ -1088,8 +1091,10 @@ async function quizRoutes(fastify, options) {
           image_alt: q.image_alt || null,
           image_width: q.image_width || null,
           image_height: q.image_height || null,
+          canvas_enabled: q.canvas_enabled === true || Number(q.canvas_enabled || 0) === 1,
           image_url: q.image_path ? `/media/questions/${q.image_path}` : null,
           student_answer: studentAnswer?.answer ?? null,
+          drawing_data: studentAnswer?.drawing_data || null,
           correct_answer: q.correct_answer,
           correct: isCorrect,
           points_earned: pointsEarned,
@@ -1142,11 +1147,12 @@ async function quizRoutes(fastify, options) {
       return {
         id: q.id,
         type: q.type,
-        question_text: q.question_text,
-        image_path: q.image_path || null,
+          question_text: q.question_text,
+          image_path: q.image_path || null,
         image_alt: q.image_alt || null,
         image_width: q.image_width || null,
         image_height: q.image_height || null,
+        canvas_enabled: q.canvas_enabled === true || Number(q.canvas_enabled || 0) === 1,
         image_url: q.image_path ? `/media/questions/${q.image_path}` : null,
         correct_answer: q.correct_answer,
         points: q.points,

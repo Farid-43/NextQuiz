@@ -64,6 +64,18 @@ function createSession(userId, role) {
 }
 
 /**
+ * Keep student accounts single-login without restricting teacher workflows.
+ * A newer student login invalidates older tokens for that same student.
+ */
+function invalidateStudentSessions(userId) {
+  for (const [token, session] of sessions.entries()) {
+    if (session.role === "student" && Number(session.userId) === Number(userId)) {
+      sessions.delete(token);
+    }
+  }
+}
+
+/**
  * Verify session token and return session data
  */
 function verifySession(token) {
@@ -212,6 +224,8 @@ async function authRoutes(fastify, options) {
     // Get the created user
     const user = get("SELECT id, email, name, role, roll_number FROM users WHERE email = ?", [email.toLowerCase()]);
     
+    invalidateStudentSessions(user.id);
+
     // Create session
     const token = createSession(user.id, user.role);
     
@@ -267,6 +281,10 @@ async function authRoutes(fastify, options) {
       });
     }
     
+    if (user.role === "student") {
+      invalidateStudentSessions(user.id);
+    }
+
     // Create session
     const token = createSession(user.id, user.role);
     
@@ -313,7 +331,7 @@ async function authRoutes(fastify, options) {
           sessionCode: activeState.session_code,
           sessionStatus: activeState.session_status,
           quizTitle: activeState.quiz_title,
-          currentQuestionIndex: activeState.current_question_index,
+          currentQuestionIndex: activeState.current_index,
           startedAt: activeState.started_at,
         };
       }
@@ -465,3 +483,4 @@ module.exports.authenticate = authenticate;
 module.exports.authenticateTeacher = authenticateTeacher;
 module.exports.verifySession = verifySession;
 module.exports.sessions = sessions;
+module.exports.invalidateStudentSessions = invalidateStudentSessions;

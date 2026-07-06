@@ -50,6 +50,7 @@ const SCHEMA = `
     image_width INTEGER DEFAULT NULL,
     image_height INTEGER DEFAULT NULL,
     image_hash TEXT DEFAULT NULL,
+    canvas_enabled INTEGER DEFAULT 0,
     created_at INTEGER DEFAULT (strftime('%s','now') * 1000),
     FOREIGN KEY (quiz_id) REFERENCES quizzes(id) ON DELETE CASCADE
   );
@@ -75,10 +76,12 @@ const SCHEMA = `
     current_index INTEGER DEFAULT 0,
     answers TEXT DEFAULT '{}',
     manual_grades TEXT DEFAULT '{}',
+    question_times TEXT DEFAULT '{}',
     score INTEGER DEFAULT NULL,
     started_at INTEGER DEFAULT NULL,
     finished_at INTEGER DEFAULT NULL,
     last_activity INTEGER DEFAULT NULL,
+    kick_until INTEGER DEFAULT NULL,
     UNIQUE(session_id, student_id),
     FOREIGN KEY (session_id) REFERENCES quiz_sessions(id) ON DELETE CASCADE,
     FOREIGN KEY (student_id) REFERENCES users(id)
@@ -201,9 +204,9 @@ function createTestQuiz(teacherId, opts = {}) {
   const settings = JSON.stringify({
     timeLimit: opts.timeLimit || 3600,
     shuffleQuestions: opts.shuffleQuestions !== undefined ? opts.shuffleQuestions : true,
-    showResults: true,
+    showResults: opts.showResults !== undefined ? opts.showResults : false,
     passingScore: opts.passingScore || 60,
-    allowBack: true,
+    allowBack: opts.allowBack !== undefined ? opts.allowBack : false,
   });
 
   run(
@@ -245,9 +248,9 @@ function createTestSession(quizId, opts = {}) {
   const settings = JSON.stringify({
     timeLimit: opts.timeLimit || 3600,
     shuffleQuestions: opts.shuffleQuestions !== undefined ? opts.shuffleQuestions : true,
-    showResults: true,
+    showResults: opts.showResults !== undefined ? opts.showResults : false,
     passingScore: opts.passingScore || 60,
-    allowBack: true,
+    allowBack: opts.allowBack !== undefined ? opts.allowBack : false,
   });
 
   run(

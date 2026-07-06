@@ -155,14 +155,32 @@ function getSerializableLocalAnswers() {
 
   for (const [questionId, answerEntry] of Object.entries(localAnswers)) {
     const answerValue = extractAnswerValue(answerEntry);
-    if (answerValue === undefined || answerValue === null) {
+    const drawingData = answerEntry?.drawing_data || answerEntry?.drawingData || null;
+    if ((answerValue === undefined || answerValue === null) && !drawingData) {
       continue;
     }
 
     serialized[questionId] = {
-      answer: answerValue,
+      answer: answerValue ?? '',
       timestamp: Number(answerEntry?.timestamp || Date.now()),
     };
+    if (drawingData) {
+      serialized[questionId].drawing_data = drawingData;
+    }
+  }
+
+  return serialized;
+}
+
+function getSerializableLocalQuestionTimes() {
+  const questionTimeSpent = useQuizStore.getState().questionTimeSpent || {};
+  const serialized = {};
+
+  for (const [questionId, seconds] of Object.entries(questionTimeSpent)) {
+    const numericSeconds = Math.ceil(Number(seconds));
+    if (questionId && Number.isFinite(numericSeconds) && numericSeconds >= 0) {
+      serialized[questionId] = numericSeconds;
+    }
   }
 
   return serialized;
@@ -190,13 +208,20 @@ async function syncMissingLocalAnswers(serverAnswers = {}) {
 
     const localValue = extractAnswerValue(localEntry);
     const serverValue = extractAnswerValue(serverAnswers[questionId]);
-    if (serverAnswers[questionId] && String(serverValue ?? '') === String(localValue ?? '')) {
+    const localDrawing = localEntry?.drawing_data || localEntry?.drawingData || '';
+    const serverDrawing = serverAnswers[questionId]?.drawing_data || serverAnswers[questionId]?.drawingData || '';
+    if (
+      serverAnswers[questionId]
+      && String(serverValue ?? '') === String(localValue ?? '')
+      && String(serverDrawing || '') === String(localDrawing || '')
+    ) {
       continue;
     }
 
     await emitWithAckTimeout('student:submit-answer', {
       questionId,
-      answer: localValue,
+      answer: localValue ?? '',
+      drawingData: localDrawing || null,
     });
     quizStore.markAnswerSynced(questionId);
     await markAnswerSyncedInDb(questionId);
@@ -244,10 +269,14 @@ async function applyServerQuizState(response) {
   if (response.state?.answers) {
     for (const [qId, ans] of Object.entries(response.state.answers)) {
       quizStore.answers[qId] = {
-        answer: ans.answer || ans,
+        answer: ans?.answer ?? ans ?? '',
         timestamp: ans.timestamp || Date.now(),
         synced: true,
       };
+      const drawingData = ans?.drawing_data || ans?.drawingData || null;
+      if (drawingData) {
+        quizStore.answers[qId].drawing_data = drawingData;
+      }
     }
   }
 
@@ -298,6 +327,7 @@ async function restoreActiveQuizSession({ syncState = true } = {}) {
 
   let response = await emit('student:sync-state', {
     localAnswers: getSerializableLocalAnswers(),
+    localQuestionTimes: getSerializableLocalQuestionTimes(),
   });
   const canBackfillAnswers = response?.session?.status === 'active';
   const backfilledAnswers = canBackfillAnswers
@@ -306,6 +336,7 @@ async function restoreActiveQuizSession({ syncState = true } = {}) {
   if (backfilledAnswers > 0) {
     response = await emit('student:sync-state', {
       localAnswers: getSerializableLocalAnswers(),
+      localQuestionTimes: getSerializableLocalQuestionTimes(),
     });
   }
   await applyServerQuizState(response);
@@ -483,10 +514,14 @@ function setupConnectionEvents() {
             if (response.state?.answers) {
               for (const [qId, ans] of Object.entries(response.state.answers)) {
                 quizStore.answers[qId] = {
-                  answer: ans.answer || ans,
+                  answer: ans?.answer ?? ans ?? '',
                   timestamp: ans.timestamp || Date.now(),
                   synced: true,
                 };
+                const drawingData = ans?.drawing_data || ans?.drawingData || null;
+                if (drawingData) {
+                  quizStore.answers[qId].drawing_data = drawingData;
+                }
               }
             }
 
@@ -553,6 +588,17 @@ function setupConnectionEvents() {
   socket.on('connected', ({ message, socketId, user }) => {
     console.log(`✅ ${message} (${socketId})`);
   });
+  socket.on('auth:replaced', async ({ message }) => {
+    const notice = message || 'This student account was opened in another tab or device. You have been logged out here.';
+    console.warn(notice);
+    disconnectSocket();
+    await useQuizStore.getState().reset();
+    await useAuthStore.getState().logout();
+    if (typeof window !== 'undefined') {
+      window.alert(notice);
+      window.location.href = '/login';
+    }
+  });
 }
 
 // ============================================
@@ -576,10 +622,14 @@ function setupQuizEvents() {
         // Merge answers - prefer server state
         for (const [qId, ans] of Object.entries(data.state.answers)) {
           store.answers[qId] = {
-            answer: ans.answer || ans,
+            answer: ans?.answer ?? ans ?? '',
             timestamp: ans.timestamp || Date.now(),
             synced: true,
           };
+          const drawingData = ans?.drawing_data || ans?.drawingData || null;
+          if (drawingData) {
+            store.answers[qId].drawing_data = drawingData;
+          }
         }
       }
       const recoveredIndex = getRecoveredQuestionIndex(store.questions, store.answers);
@@ -630,6 +680,7 @@ function setupQuizEvents() {
     try {
       const syncResponse = await emit('student:sync-state', {
         localAnswers: getSerializableLocalAnswers(),
+        localQuestionTimes: getSerializableLocalQuestionTimes(),
       });
       if (syncResponse?.final_results) {
         await store.endQuiz({
@@ -681,10 +732,14 @@ function setupQuizEvents() {
     if (state.answers) {
       for (const [qId, ans] of Object.entries(state.answers)) {
         store.answers[qId] = {
-          answer: ans.answer || ans,
+          answer: ans?.answer ?? ans ?? '',
           timestamp: ans.timestamp || Date.now(),
           synced: true,
         };
+        const drawingData = ans?.drawing_data || ans?.drawingData || null;
+        if (drawingData) {
+          store.answers[qId].drawing_data = drawingData;
+        }
       }
     }
 
@@ -831,10 +886,14 @@ export async function joinSession(sessionCode) {
           if (response.state.answers) {
             for (const [qId, ans] of Object.entries(response.state.answers)) {
               quizStore.answers[qId] = {
-                answer: ans.answer || ans,
+                answer: ans?.answer ?? ans ?? '',
                 timestamp: ans.timestamp || Date.now(),
                 synced: true,
               };
+              const drawingData = ans?.drawing_data || ans?.drawingData || null;
+              if (drawingData) {
+                quizStore.answers[qId].drawing_data = drawingData;
+              }
             }
           }
         }
@@ -900,27 +959,31 @@ export function reportAttentionStatus(state, source = 'visibility') {
  * @param {any} answer - Answer value
  * @returns {Promise} Submit result
  */
-export async function submitAnswer(questionId, answer) {
+export async function submitAnswer(questionId, answer, options = {}) {
   const submissionTask = (async () => {
     const quizStore = useQuizStore.getState();
     const canSendLive = isRealtimeReady();
     const now = Date.now();
+    const drawingData = options.drawingData || options.drawing_data || null;
+    const payload = { questionId, answer: answer ?? '' };
+    if (drawingData) {
+      payload.drawingData = drawingData;
+    }
 
     // Always save locally first (crash protection)
-    await quizStore.submitAnswer(questionId, answer, canSendLive);
+    await quizStore.submitAnswer(questionId, answer ?? '', canSendLive, { drawingData });
 
     // Try to send to server
     if (canSendLive) {
       try {
-        const response = await emitWithAckTimeout('student:submit-answer', { questionId, answer });
+        const response = await emitWithAckTimeout('student:submit-answer', payload);
         quizStore.markAnswerSynced(questionId);
         await markAnswerSyncedInDb(questionId);
         return response;
       } catch (error) {
         // If live delivery stalls during flaky mobile connectivity, preserve it offline.
         await queueActionForRetry('student:submit-answer', {
-          questionId,
-          answer,
+          ...payload,
           timestamp: now,
         });
         quizStore.markAnswerUnsynced(questionId);
@@ -1024,16 +1087,20 @@ export async function navigateToQuestion(questionIndex, options = {}) {
  */
 export function syncQuestionTime(questionId, timeSpentSeconds) {
   if (!questionId || timeSpentSeconds == null) return;
+  const seconds = Math.max(0, Math.ceil(Number(timeSpentSeconds)));
+  if (!Number.isFinite(seconds)) return;
 
   // Update local store first (always)
-  useQuizStore.getState().updateQuestionTimeSpent(questionId, timeSpentSeconds);
+  const quizStore = useQuizStore.getState();
+  quizStore.updateQuestionTimeSpent(questionId, seconds);
+  void quizStore.saveStateLocally();
 
   // Try to send to server (best-effort, no await)
   if (isRealtimeReady()) {
     try {
       socket.emit('student:sync-question-time', {
         questionId,
-        timeSpent: Math.round(Number(timeSpentSeconds)),
+        timeSpent: seconds,
       });
     } catch (e) {
       // Swallow — best effort
@@ -1071,6 +1138,7 @@ export async function finishQuiz() {
   return new Promise((resolve, reject) => {
     socket.emit('student:finish-quiz', {
       localAnswers: getSerializableLocalAnswers(),
+      localQuestionTimes: getSerializableLocalQuestionTimes(),
     }, async (response) => {
       if (response?.success) {
         const quizStore = useQuizStore.getState();
@@ -1113,6 +1181,7 @@ export async function syncState() {
 
   return emit('student:sync-state', {
     localAnswers: getSerializableLocalAnswers(),
+    localQuestionTimes: getSerializableLocalQuestionTimes(),
   });
 }
 

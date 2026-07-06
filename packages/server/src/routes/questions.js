@@ -40,6 +40,7 @@ function formatQuestionResponse(question) {
     image_width: question.image_width || null,
     image_height: question.image_height || null,
     image_hash: question.image_hash || null,
+    canvas_enabled: question.canvas_enabled === true || Number(question.canvas_enabled || 0) === 1,
     // Computed URL for client
     image_url: question.image_path 
       ? `/media/questions/${question.image_path}` 
@@ -128,6 +129,7 @@ async function questionRoutes(fastify, options) {
       image_width,
       image_height,
       image_hash,
+      canvas_enabled,
     } = request.body || {};
     const teacherId = request.user.id;
 
@@ -198,8 +200,9 @@ async function questionRoutes(fastify, options) {
       `INSERT INTO questions (
         id, quiz_id, type, question_text, options, correct_answer, 
         time_limit, points, order_index, created_at,
-        image_path, image_alt, image_mime, image_size, image_width, image_height, image_hash
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        image_path, image_alt, image_mime, image_size, image_width, image_height, image_hash,
+        canvas_enabled
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         questionId,
         quizId,
@@ -219,6 +222,7 @@ async function questionRoutes(fastify, options) {
         hasImage ? image_width : null,
         hasImage ? image_height : null,
         hasImage ? image_hash : null,
+        canvas_enabled ? 1 : 0,
       ]
     );
 
@@ -243,6 +247,7 @@ async function questionRoutes(fastify, options) {
         image_width: hasImage ? image_width : null,
         image_height: hasImage ? image_height : null,
         image_hash: hasImage ? image_hash : null,
+        canvas_enabled: canvas_enabled ? 1 : 0,
       }),
     });
   });
@@ -269,7 +274,8 @@ async function questionRoutes(fastify, options) {
 
     const questions = all(
       `SELECT id, type, question_text, options, correct_answer, time_limit, points, order_index,
-              image_path, image_alt, image_mime, image_size, image_width, image_height, image_hash
+              image_path, image_alt, image_mime, image_size, image_width, image_height, image_hash,
+              canvas_enabled
        FROM questions
        WHERE quiz_id = ?
        ORDER BY order_index ASC`,
@@ -308,6 +314,7 @@ async function questionRoutes(fastify, options) {
       image_width,
       image_height,
       image_hash,
+      canvas_enabled,
     } = request.body || {};
     const teacherId = request.user.id;
 
@@ -434,6 +441,11 @@ async function questionRoutes(fastify, options) {
       params.push(image_alt ? image_alt.trim() : null);
     }
 
+    if (canvas_enabled !== undefined) {
+      updates.push("canvas_enabled = ?");
+      params.push(canvas_enabled ? 1 : 0);
+    }
+
     if (updates.length === 0) {
       return reply.code(400).send({
         success: false,
@@ -447,7 +459,8 @@ async function questionRoutes(fastify, options) {
     // Get updated question to check final state
     const updated = get(
       `SELECT id, quiz_id, type, question_text, options, correct_answer, time_limit, points, order_index,
-              image_path, image_alt, image_mime, image_size, image_width, image_height, image_hash
+              image_path, image_alt, image_mime, image_size, image_width, image_height, image_hash,
+              canvas_enabled
        FROM questions WHERE id = ?`,
       [questionId]
     );

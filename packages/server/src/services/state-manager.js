@@ -136,7 +136,24 @@ function createStudentState(sessionId, studentId) {
  * @param {string} answer - The student's answer
  * @returns {Object} Updated state
  */
-function submitAnswer(sessionId, studentId, questionId, answer) {
+function normalizeDrawingData(drawingData) {
+  if (typeof drawingData !== "string") {
+    return null;
+  }
+
+  const trimmed = drawingData.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  if (!trimmed.startsWith("data:image/png;base64,") || trimmed.length > 750000) {
+    return null;
+  }
+
+  return trimmed;
+}
+
+function submitAnswer(sessionId, studentId, questionId, answer, options = {}) {
   // Get current state
   const state = get(
     "SELECT * FROM student_states WHERE session_id = ? AND student_id = ?",
@@ -164,10 +181,16 @@ function submitAnswer(sessionId, studentId, questionId, answer) {
   });
   
   // Update answers
+  const drawingData = normalizeDrawingData(options.drawingData ?? options.drawing_data);
+
   answers[questionId] = {
-    answer,
+    answer: answer == null ? "" : answer,
     timestamp: now,
   };
+
+  if (drawingData) {
+    answers[questionId].drawing_data = drawingData;
+  }
 
   // If reconnect replay delivers answers before their navigate events,
   // heal the server's current_index to the furthest contiguous answered question.
@@ -251,8 +274,14 @@ function syncRecoveredAnswers(sessionId, studentId, localAnswers = {}) {
     }
 
     const answerValue = String(rawValue);
+    const drawingData = normalizeDrawingData(rawEntry?.drawing_data ?? rawEntry?.drawingData);
     const existingValue = extractAnswerValue(answers[questionId]);
-    if (answers[questionId] && String(existingValue ?? "") === answerValue) {
+    const existingDrawing = answers[questionId]?.drawing_data || null;
+    if (
+      answers[questionId] &&
+      String(existingValue ?? "") === answerValue &&
+      existingDrawing === drawingData
+    ) {
       continue;
     }
 
@@ -267,6 +296,9 @@ function syncRecoveredAnswers(sessionId, studentId, localAnswers = {}) {
       answer: answerValue,
       timestamp: entryTimestamp,
     };
+    if (drawingData) {
+      answers[questionId].drawing_data = drawingData;
+    }
     latestTimestamp = Math.max(latestTimestamp, entryTimestamp);
     changed++;
 
@@ -308,6 +340,53 @@ function syncRecoveredAnswers(sessionId, studentId, localAnswers = {}) {
     current_index: healedCurrentIndex,
     timestamp: latestTimestamp,
     score: recalculatedScore,
+  };
+}
+
+function syncRecoveredQuestionTimes(sessionId, studentId, localQuestionTimes = {}) {
+  const state = get(
+    "SELECT status, question_order, question_times FROM student_states WHERE session_id = ? AND student_id = ?",
+    [sessionId, studentId]
+  );
+
+  if (!state || !localQuestionTimes || typeof localQuestionTimes !== "object") {
+    return { changed: 0, question_times: {}, timestamp: Date.now() };
+  }
+
+  const questionOrder = JSON.parse(state.question_order || "[]");
+  const knownQuestionIds = new Set(questionOrder);
+  const questionTimes = JSON.parse(state.question_times || "{}");
+  let changed = 0;
+
+  for (const [questionId, seconds] of Object.entries(localQuestionTimes)) {
+    if (!knownQuestionIds.has(questionId)) {
+      continue;
+    }
+
+    const nextSeconds = Number(seconds);
+    if (!Number.isFinite(nextSeconds) || nextSeconds < 0) {
+      continue;
+    }
+
+    const roundedSeconds = Math.max(0, Math.ceil(nextSeconds));
+    if (roundedSeconds > Number(questionTimes[questionId] || 0)) {
+      questionTimes[questionId] = roundedSeconds;
+      changed++;
+    }
+  }
+
+  const timestamp = Date.now();
+  if (changed > 0 && state.status === "active") {
+    run(
+      "UPDATE student_states SET question_times = ?, last_activity = ? WHERE session_id = ? AND student_id = ?",
+      [JSON.stringify(questionTimes), timestamp, sessionId, studentId]
+    );
+  }
+
+  return {
+    changed,
+    question_times: questionTimes,
+    timestamp,
   };
 }
 
@@ -463,7 +542,7 @@ function recoverStudentState(sessionId, studentId) {
   for (const qId of state.question_order) {
     const question = get(
       `SELECT id, type, question_text, options, time_limit, points,
-              image_path, image_alt, image_width, image_height
+              image_path, image_alt, image_width, image_height, canvas_enabled
        FROM questions WHERE id = ?`,
       [qId]
     );
@@ -480,6 +559,7 @@ function recoverStudentState(sessionId, studentId) {
         image_alt: question.image_alt || null,
         image_width: question.image_width || null,
         image_height: question.image_height || null,
+        canvas_enabled: question.canvas_enabled === true || Number(question.canvas_enabled || 0) === 1,
         image_url: question.image_path 
           ? `/media/questions/${question.image_path}` 
           : null,
@@ -605,8 +685,9 @@ function calculateScore(sessionId, studentId, answers) {
     // Determine if this needs teacher review (short_answer that doesn't match and has no manual grade)
     const isShortAnswer = question.type === 'short_answer';
     const hasAnswer = studentAnswer && studentAnswer.answer != null && studentAnswer.answer !== '';
+    const hasDrawing = !!studentAnswer?.drawing_data;
     // If no correct answer set, all answered short answers need review
-    const needsReview = isShortAnswer && hasAnswer && !isExactMatch && !manualGrade;
+    const needsReview = isShortAnswer && (hasAnswer || hasDrawing) && !isExactMatch && !manualGrade;
 
     // Determine correctness: manual grade overrides auto-grade for short answers
     let isCorrect;
@@ -626,6 +707,7 @@ function calculateScore(sessionId, studentId, answers) {
       question_id: question.id,
       type: question.type,
       student_answer: studentAnswer?.answer || null,
+      drawing_data: studentAnswer?.drawing_data || null,
       correct_answer: question.correct_answer,
       is_correct: isCorrect,
       points: pointsEarned,
@@ -742,6 +824,7 @@ module.exports = {
   createStudentState,
   submitAnswer,
   syncRecoveredAnswers,
+  syncRecoveredQuestionTimes,
   navigateQuestion,
   getStudentState,
   recoverStudentState,
