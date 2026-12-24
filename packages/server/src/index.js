@@ -190,6 +190,33 @@ async function start() {
     // Student management routes (Step 21)
     fastify.register(require('./routes/students'), { prefix: '/api/students' });
 
+    // Retire older PWA service workers so student browsers do not keep stale quiz code.
+    const retireServiceWorker = async (_request, reply) => {
+      reply
+        .type("application/javascript; charset=utf-8")
+        .header("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate")
+        .send(`
+self.addEventListener('install', function () {
+  self.skipWaiting();
+});
+self.addEventListener('activate', function (event) {
+  event.waitUntil(
+    Promise.all([
+      self.registration.unregister(),
+      caches.keys().then(function (keys) {
+        return Promise.all(keys.map(function (key) { return caches.delete(key); }));
+      }),
+      self.clients.matchAll({ type: 'window' }).then(function (clients) {
+        clients.forEach(function (client) { client.navigate(client.url); });
+      })
+    ])
+  );
+});
+`);
+    };
+    fastify.get("/sw.js", retireServiceWorker);
+    fastify.get("/service-worker.js", retireServiceWorker);
+
     // TODO: Register more route modules
     // fastify.register(require('./routes/results'), { prefix: '/api/results' });
 

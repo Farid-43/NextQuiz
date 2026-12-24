@@ -197,7 +197,7 @@ export default function Results() {
   // Export CSV
   function exportCSV() {
     if (!results) return;
-    const header = ['Name', 'Roll', 'Marks', 'Total Marks', 'Percentage', 'Status'];
+    const header = ['Name', 'Roll', 'Marks', 'Total Marks', 'Percentage'];
     const rows = sortedStudents.map((s) => {
       return [
         s.name ?? '',
@@ -205,7 +205,6 @@ export default function Results() {
         s.earnedPoints ?? 0,
         s.maxScore ?? 0,
         `${s.percentage ?? 0}%`,
-        s.passed ? 'Passed' : 'Failed',
       ];
     });
     const csv = [header, ...rows].map(r => r.map(c => `"${c}"`).join(',')).join('\n');
@@ -562,9 +561,23 @@ export default function Results() {
 function GradeInput({ maxPoints, onGrade }) {
   const [value, setValue] = useState('');
 
+  const normalizedMaxPoints = Math.max(0, Number(maxPoints) || 0);
+  const numericValue = Number(value);
+  const canSubmit = value !== ''
+    && Number.isFinite(numericValue)
+    && numericValue >= 0
+    && numericValue <= normalizedMaxPoints;
+
+  const handleChange = (e) => {
+    const nextValue = e.target.value.replace(',', '.');
+    if (nextValue === '' || /^\d*\.?\d*$/.test(nextValue)) {
+      setValue(nextValue);
+    }
+  };
+
   const handleSubmit = () => {
     const pts = Number(value);
-    if (!Number.isFinite(pts) || pts < 0 || pts > maxPoints) return;
+    if (!Number.isFinite(pts) || pts < 0 || pts > normalizedMaxPoints) return;
     onGrade(pts);
   };
 
@@ -572,13 +585,15 @@ function GradeInput({ maxPoints, onGrade }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-end', minWidth: 140 }}>
       <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
         <input
-          type="number"
-          min={0}
-          max={maxPoints}
-          step="any"
-          placeholder={`0–${maxPoints}`}
+          type="text"
+          inputMode="decimal"
+          pattern="[0-9]*[.]?[0-9]*"
+          autoComplete="off"
+          placeholder={`0-${normalizedMaxPoints}`}
           value={value}
-          onChange={(e) => setValue(e.target.value)}
+          onChange={handleChange}
+          onPointerDown={(e) => e.currentTarget.focus()}
+          onFocus={(e) => e.currentTarget.select()}
           onKeyDown={(e) => { if (e.key === 'Enter') handleSubmit(); }}
           style={{
             width: 70,
@@ -593,7 +608,7 @@ function GradeInput({ maxPoints, onGrade }) {
         />
         <button
           onClick={handleSubmit}
-          disabled={value === '' || Number(value) < 0 || Number(value) > maxPoints}
+          disabled={!canSubmit}
           style={{
             padding: '4px 10px',
             borderRadius: 6,
