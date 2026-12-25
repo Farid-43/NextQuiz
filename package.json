@@ -19,7 +19,7 @@
     "build:teacher": "npm run build -w @nextquiz/client && npm run build -w @nextquiz/teacher-app",
     "start": "npm run start -w @nextquiz/server",
     "start:teacher": "npm run start -w @nextquiz/teacher-app",
-    "install:all": "npm install",
+    "install:all": "npm ci && npm ci --prefix packages/teacher-app/renderer",
     "check": "node -v && npm -v && echo 'All good!'",
     "test": "npm test -w @nextquiz/server",
     "test:critical": "npm run test:critical -w @nextquiz/server"
@@ -37,6 +37,10 @@
     "education"
   ],
   "author": "NextQuiz Team",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Farid-43/NextQuiz.git"
+  },
   "license": "MIT",
   "optionalDependencies": {
     "7zip-bin": "^5.2.0"

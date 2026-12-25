@@ -45,3 +45,14 @@ SYSTEM_DESIGN_BN.md
 report.pdf
 QNA.md
 ETHERNET_ONLY.md
+
+# Generated when the teacher app is built
+packages/teacher-app/renderer/dist/
+packages/teacher-app/server-deps/
+
+# Internal planning notes, manuscript files and local test output
+plan.md
+details.md
+test_import.csv
+packages/server/jest-results.json
+SoftwareX/

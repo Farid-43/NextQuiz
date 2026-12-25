@@ -5,13 +5,10 @@ import { Component, useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 
 // Pages
-import DbTest from './pages/DbTest';
 import Lobby from './pages/Lobby';
 import Login from './pages/Login';
 import Quiz from './pages/Quiz';
 import Results from './pages/Results';
-import SocketTest from './pages/SocketTest';
-import StoreTest from './pages/StoreTest';
 
 // Database initialization
 import { initDatabase } from './db';
@@ -123,11 +120,6 @@ function App() {
       <Routes>
         {/* Public routes */}
         <Route path="/login" element={<Login />} />
-        
-        {/* Development/Test routes */}
-        <Route path="/db-test" element={<DbTest />} />
-        <Route path="/store-test" element={<StoreTest />} />
-        <Route path="/socket-test" element={<SocketTest />} />
         
         {/* Protected routes */}
         <Route
