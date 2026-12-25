@@ -1,0 +1,28 @@
+{
+ "node": "v24.21.0",
+ "os": "Windows_NT 10.0.26300 x64",
+ "cpu": "11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz",
+ "logicalCpus": 8,
+ "memoryGiB": 16,
+ "sqljs": "1.13.0",
+ "disk": "NVMe SSD",
+ "mode": "timed",
+ "students": 30,
+ "items": 5,
+ "submitted": 150,
+ "acknowledged": 150,
+ "failed": 0,
+ "teacherNotices": 150,
+ "fullScores": 30,
+ "seconds": 33.7,
+ "ackMs": {
+  "p50": 246.6,
+  "p95": 5552.2,
+  "p99": 6697.6,
+  "max": 6725
+ },
+ "databaseKiB": [
+  10312,
+  10368
+ ]
+}

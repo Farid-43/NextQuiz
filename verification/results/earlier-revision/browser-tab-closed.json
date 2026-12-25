@@ -1,0 +1,86 @@
+{
+ "node": "v24.21.0",
+ "os": "Windows_NT 10.0.26300 x64",
+ "cpu": "11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz",
+ "logicalCpus": 8,
+ "memoryGiB": 16,
+ "sqljs": "1.13.0",
+ "playwright": "1.62.1",
+ "results": [
+  {
+   "scenario": "tab closed after saving",
+   "stored": [
+    "A",
+    "B"
+   ],
+   "position": "Question 2 of 5",
+   "sameItem": true,
+   "selected": [
+    "B"
+   ],
+   "count": "2 / 5 answered",
+   "clockErrorSeconds": 0.3,
+   "chrome": "159.0.8154.113"
+  },
+  {
+   "scenario": "tab closed after saving",
+   "stored": [
+    "A",
+    "B"
+   ],
+   "position": "Question 2 of 5",
+   "sameItem": true,
+   "selected": [
+    "B"
+   ],
+   "count": "2 / 5 answered",
+   "clockErrorSeconds": 0.9,
+   "chrome": "159.0.8154.113"
+  },
+  {
+   "scenario": "tab closed after saving",
+   "stored": [
+    "A",
+    "B"
+   ],
+   "position": "Question 2 of 5",
+   "sameItem": true,
+   "selected": [
+    "B"
+   ],
+   "count": "2 / 5 answered",
+   "clockErrorSeconds": 0.3,
+   "chrome": "159.0.8154.113"
+  },
+  {
+   "scenario": "tab closed after saving",
+   "stored": [
+    "A",
+    "B"
+   ],
+   "position": "Question 2 of 5",
+   "sameItem": true,
+   "selected": [
+    "B"
+   ],
+   "count": "2 / 5 answered",
+   "clockErrorSeconds": 0.7,
+   "chrome": "159.0.8154.113"
+  },
+  {
+   "scenario": "tab closed after saving",
+   "stored": [
+    "A",
+    "B"
+   ],
+   "position": "Question 2 of 5",
+   "sameItem": true,
+   "selected": [
+    "B"
+   ],
+   "count": "2 / 5 answered",
+   "clockErrorSeconds": 0.8,
+   "chrome": "159.0.8154.113"
+  }
+ ]
+}

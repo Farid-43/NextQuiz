@@ -1,0 +1,14 @@
+cff-version: 1.2.0
+message: "If you use NextQuiz in your work, please cite it using this metadata."
+title: "NextQuiz: Interruption-tolerant classroom quizzes on a local network"
+type: software
+version: 1.0.0
+license: MIT
+repository-code: "https://github.com/Farid-43/NextQuiz"
+authors:
+  - family-names: "Patwary"
+    given-names: "Farid Ahmed"
+    affiliation: "Khulna University of Engineering & Technology"
+  - family-names: "Islam"
+    given-names: "Md. Torikul"
+    affiliation: "Khulna University of Engineering & Technology"

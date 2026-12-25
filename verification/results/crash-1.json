@@ -1,0 +1,62 @@
+{
+ "node": "v24.21.0",
+ "os": "Windows_NT 10.0.26300 x64",
+ "cpu": "11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz",
+ "logicalCpus": 8,
+ "memoryGiB": 16,
+ "sqljs": "1.13.0",
+ "students": 30,
+ "items": 10,
+ "runs": [
+  {
+   "acknowledged": 70,
+   "present": 70,
+   "unacknowledged": 15,
+   "unacknowledgedPresent": 1,
+   "sameOrder": 30,
+   "completed": 30,
+   "restartMs": 2462,
+   "errorsBeforeKill": []
+  },
+  {
+   "acknowledged": 57,
+   "present": 57,
+   "unacknowledged": 9,
+   "unacknowledgedPresent": 0,
+   "sameOrder": 30,
+   "completed": 30,
+   "restartMs": 1076,
+   "errorsBeforeKill": []
+  },
+  {
+   "acknowledged": 51,
+   "present": 51,
+   "unacknowledged": 8,
+   "unacknowledgedPresent": 0,
+   "sameOrder": 30,
+   "completed": 30,
+   "restartMs": 1923,
+   "errorsBeforeKill": []
+  },
+  {
+   "acknowledged": 101,
+   "present": 101,
+   "unacknowledged": 6,
+   "unacknowledgedPresent": 1,
+   "sameOrder": 30,
+   "completed": 30,
+   "restartMs": 878,
+   "errorsBeforeKill": []
+  },
+  {
+   "acknowledged": 138,
+   "present": 138,
+   "unacknowledged": 7,
+   "unacknowledgedPresent": 0,
+   "sameOrder": 30,
+   "completed": 30,
+   "restartMs": 1262,
+   "errorsBeforeKill": []
+  }
+ ]
+}

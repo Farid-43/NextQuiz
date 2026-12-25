@@ -1,0 +1,10 @@
+{
+ "students": 30,
+ "items": 10,
+ "removed": 630,
+ "databaseKiB": {
+  "empty": 96,
+  "afterQuiz": 220,
+  "afterCleanup": 128
+ }
+}
