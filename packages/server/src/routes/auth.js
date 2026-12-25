@@ -369,6 +369,15 @@ async function authRoutes(fastify, options) {
   // ============================================
   fastify.post("/teacher/setup", async (request, reply) => {
     const { email, password, name, setupKey } = request.body || {};
+
+    // Students reach this server over the network. The teacher app runs on the
+    // same computer as the server and uses its local address.
+    if (!/^(::1$|(::ffff:)?127\.)/.test(request.ip)) {
+      return reply.code(403).send({
+        success: false,
+        error: "Teacher accounts can only be created in the teacher app on the computer that runs NextQuiz",
+      });
+    }
     
     // Require a setup key to prevent unauthorized teacher registration
     const expectedSetupKey = process.env.TEACHER_SETUP_KEY || "nextquiz-setup-2026";

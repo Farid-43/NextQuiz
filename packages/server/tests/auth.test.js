@@ -275,3 +275,41 @@ describe("User Data Integrity", () => {
     expect(await bcrypt.compare("old", user.password_hash)).toBe(false);
   });
 });
+
+// ═══════════════════════════════════════════════════════
+// TEACHER REGISTRATION OVER THE NETWORK
+// ═══════════════════════════════════════════════════════
+describe("Teacher registration route", () => {
+  let app;
+  const setup = (remoteAddress, body = {}, headers = {}) => app.inject({
+    method: "POST", url: "/teacher/setup", remoteAddress, headers,
+    payload: { email: "new@test.local", password: "abcdef", name: "New", setupKey: "nextquiz-setup-2026", ...body },
+  });
+  const role = (email) => dbModule.get("SELECT role FROM users WHERE email = ?", [email])?.role;
+
+  beforeEach(async () => {
+    app = require("fastify")();
+    await app.register(getAuthModule());
+  });
+  afterEach(() => app.close());
+
+  it.each(["127.0.0.1", "::1", "::ffff:127.0.0.1"])("accepts the teacher app on the same computer (%s)", async (address) => {
+    const response = await setup(address);
+    expect(response.json()).toMatchObject({ success: true, user: { role: "teacher" } });
+  });
+
+  it.each(["192.168.1.50", "::ffff:192.168.1.50", "10.0.127.1", "fe80::1"])("refuses another computer that knows the key (%s)", async (address) => {
+    const student = await createTestStudent({ email: "student@test.local", num: 9 });
+    for (const email of ["new@test.local", student.email]) {
+      const response = await setup(address, { email }, { "x-forwarded-for": "127.0.0.1" });
+      expect(response.statusCode).toBe(403);
+    }
+    expect(role("new@test.local")).toBeUndefined();
+    expect(role(student.email)).toBe("student");
+  });
+
+  it("still needs the setup key on the same computer", async () => {
+    expect((await setup("127.0.0.1", { setupKey: "wrong" })).statusCode).toBe(403);
+    expect(role("new@test.local")).toBeUndefined();
+  });
+});
