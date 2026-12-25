@@ -22,7 +22,7 @@ const fs = require("fs");
 const path = require("path");
 const { initDatabase, closeDatabase } = require("./db");
 const { runMigrations } = require("./db/migrations");
-const { recoverFromCrash, getRecoveryStats } = require("./db/recovery");
+const { recoverFromCrash, getRecoveryStats, cleanupOldEvents } = require("./db/recovery");
 const { ensureUploadsDir, getUploadsDir } = require("./db/paths");
 const { startOrphanCleanupJob } = require("./services/image-cleanup");
 const os = require("os");
@@ -131,6 +131,11 @@ async function start() {
     const recovered = recoverFromCrash();
     if (recovered > 0) {
       console.log(`🔄 Recovered ${recovered} events from previous crash`);
+    }
+
+    const removed = cleanupOldEvents();
+    if (removed > 0) {
+      console.log(`🧹 Removed ${removed} old events`);
     }
     
     // Log recovery stats

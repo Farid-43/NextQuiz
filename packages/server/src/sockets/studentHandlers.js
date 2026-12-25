@@ -12,6 +12,9 @@ const stateManager = require("../services/state-manager");
  */
 function studentHandlers(io, socket) {
   const user = socket.user;
+  // Random ID of the student's browser, stored with each answer.
+  const sentDevice = socket.handshake?.auth?.device;
+  const device = typeof sentDevice === "string" ? sentDevice.slice(0, 64) : undefined;
 
   const getAttentionSummary = (sessionId, studentId) => {
     const summary = get(
@@ -172,7 +175,7 @@ function studentHandlers(io, socket) {
   // ============================================
   // student:submit-answer - Submit an answer
   // ============================================
-  socket.on("student:submit-answer", async ({ questionId, answer, drawingData, drawing_data }, callback) => {
+  socket.on("student:submit-answer", async ({ questionId, answer, drawingData, drawing_data, timestamp, sentAt }, callback) => {
     try {
       if (!socket.sessionId) {
         return callback?.({ success: false, error: "Not in a session" });
@@ -206,7 +209,7 @@ function studentHandlers(io, socket) {
         user.id,
         questionId,
         answer == null ? "" : answer.toString(),
-        { drawingData: submittedDrawingData }
+        { drawingData: submittedDrawingData, device, timestamp, sentAt }
       );
       
       // Notify teacher of answer submission
@@ -408,7 +411,8 @@ function studentHandlers(io, socket) {
         const synced = stateManager.syncRecoveredAnswers(
           socket.sessionId,
           user.id,
-          data.localAnswers
+          data.localAnswers,
+          { device, sentAt: data.sentAt }
         );
 
         if (synced.changed > 0) {
@@ -520,7 +524,8 @@ function studentHandlers(io, socket) {
         const synced = stateManager.syncRecoveredAnswers(
           socket.sessionId,
           user.id,
-          data.localAnswers
+          data.localAnswers,
+          { device, sentAt: data.sentAt }
         );
 
         if (synced.changed > 0) {

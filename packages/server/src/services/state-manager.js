@@ -154,6 +154,19 @@ function normalizeDrawingData(drawingData) {
   return trimmed;
 }
 
+// Student computers can have a wrong clock, so only the age of an answer is taken
+// from them. Both arguments come from the same student clock.
+function toServerTime(timestamp, sentAt) {
+  const age = Number(sentAt) - Number(timestamp);
+  return Date.now() - (age > 0 ? age : 0);
+}
+
+// An answer that waited in one browser must not replace a newer one from another.
+// Answers from the same browser arrive in order and are always accepted.
+function hasNewerAnswer(existing, device, answeredAt) {
+  return Boolean(existing?.device && device && existing.device !== device && existing.timestamp > answeredAt);
+}
+
 function submitAnswer(sessionId, studentId, questionId, answer, options = {}) {
   // Get current state
   const state = get(
@@ -173,18 +186,32 @@ function submitAnswer(sessionId, studentId, questionId, answer, options = {}) {
   const answers = JSON.parse(state.answers || "{}");
   const questionOrder = JSON.parse(state.question_order || "[]");
   const currentIndex = Number(state.current_index || 0);
+  const { device } = options;
+  const answeredAt = toServerTime(options.timestamp, options.sentAt);
+
+  if (hasNewerAnswer(answers[questionId], device, answeredAt)) {
+    return {
+      questionId,
+      answer: answers[questionId].answer,
+      timestamp: answers[questionId].timestamp,
+      current_index: currentIndex,
+      answers_count: Object.keys(answers).length,
+    };
+  }
   
   const drawingData = normalizeDrawingData(options.drawingData ?? options.drawing_data);
   const eventId = logEvent("ANSWER_SUBMITTED", sessionId, studentId, {
     questionId,
     answer: answer ?? "",
     drawing_data: drawingData,
-    timestamp: now,
+    timestamp: answeredAt,
+    device,
   });
   
   answers[questionId] = {
     answer: answer == null ? "" : answer,
-    timestamp: now,
+    timestamp: answeredAt,
+    device,
   };
 
   if (drawingData) {
@@ -227,7 +254,7 @@ function extractAnswerValue(answerEntry) {
   return answerEntry;
 }
 
-function syncRecoveredAnswers(sessionId, studentId, localAnswers = {}, { replay = false } = {}) {
+function syncRecoveredAnswers(sessionId, studentId, localAnswers = {}, { replay = false, device, sentAt } = {}) {
   const state = get(
     "SELECT * FROM student_states WHERE session_id = ? AND student_id = ?",
     [sessionId, studentId]
@@ -237,7 +264,8 @@ function syncRecoveredAnswers(sessionId, studentId, localAnswers = {}, { replay 
     throw new Error("Student state not found");
   }
 
-  if (state.status === "kicked") {
+  // Once students have seen the correct answers, their attempt can no longer change.
+  if (state.status === "kicked" || (state.results_seen && !replay)) {
     const existingAnswers = JSON.parse(state.answers || "{}");
     return {
       changed: 0,
@@ -258,6 +286,7 @@ function syncRecoveredAnswers(sessionId, studentId, localAnswers = {}, { replay 
     ...Object.keys(localAnswers || {}).filter((questionId) => !questionOrder.includes(questionId)),
   ];
 
+  const session = get("SELECT status, ended_at FROM quiz_sessions WHERE id = ?", [sessionId]);
   const eventIds = [];
   let changed = 0;
   let latestTimestamp = Number(state.last_activity || Date.now());
@@ -285,19 +314,24 @@ function syncRecoveredAnswers(sessionId, studentId, localAnswers = {}, { replay 
       continue;
     }
 
-    const entryTimestamp = Number(rawEntry?.timestamp || Date.now());
+    const entryTimestamp = replay ? Number(rawEntry.timestamp) : toServerTime(rawEntry?.timestamp, sentAt);
     if (!replay) {
+      // Answers chosen offline before the end still count. Later ones do not.
+      if (session?.status === "ended" && entryTimestamp > session.ended_at) continue;
+      if (hasNewerAnswer(answers[questionId], device, entryTimestamp)) continue;
       eventIds.push(logEvent("ANSWER_RECOVERED", sessionId, studentId, {
         questionId,
         answer: answerValue,
         timestamp: entryTimestamp,
         drawing_data: drawingData,
+        device,
       }));
     }
 
     answers[questionId] = {
       answer: answerValue,
       timestamp: entryTimestamp,
+      device,
     };
     if (drawingData) {
       answers[questionId].drawing_data = drawingData;
@@ -737,7 +771,8 @@ function calculateScore(sessionId, studentId, answers) {
 }
 
 /**
- * Get final result payload for a student from persisted state.
+ * Get final result payload to send to a student from persisted state.
+ * It contains the correct answers, so the attempt is closed to further changes.
  * Optionally allows unfinished states so callers can release scores
  * immediately after a teacher ends the session.
  * @param {string} sessionId - The quiz session ID
@@ -748,7 +783,7 @@ function calculateScore(sessionId, studentId, answers) {
 function getFinalResults(sessionId, studentId, options = {}) {
   const { allowUnfinished = false } = options;
   const state = get(
-    "SELECT status, answers, finished_at FROM student_states WHERE session_id = ? AND student_id = ?",
+    "SELECT status, answers, finished_at, results_seen FROM student_states WHERE session_id = ? AND student_id = ?",
     [sessionId, studentId]
   );
 
@@ -758,6 +793,10 @@ function getFinalResults(sessionId, studentId, options = {}) {
 
   if (!allowUnfinished && state.status !== "finished") {
     return null;
+  }
+
+  if (!state.results_seen) {
+    run("UPDATE student_states SET results_seen = 1 WHERE session_id = ? AND student_id = ?", [sessionId, studentId]);
   }
 
   const answers = JSON.parse(state.answers || "{}");

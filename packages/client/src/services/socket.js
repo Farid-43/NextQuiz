@@ -40,6 +40,17 @@ function normalizeQueuedEventType(type) {
   return eventMap[type] || type;
 }
 
+// Random ID of this browser. With it, the server can tell an answer that waited
+// here from a newer one that the student gave on another computer.
+function getDeviceId() {
+  let id = localStorage.getItem('nextquiz-device');
+  if (!id) {
+    id = Math.random().toString(36).slice(2) + Date.now().toString(36);
+    localStorage.setItem('nextquiz-device', id);
+  }
+  return id;
+}
+
 async function joinRoom(sessionId) {
   if (!socket?.connected) {
     throw new Error('Socket not connected');
@@ -150,12 +161,17 @@ function extractAnswerValue(answerEntry) {
   return answerEntry;
 }
 
+// Answers that the server has not confirmed yet.
 function getSerializableLocalAnswers() {
   const quizStore = useQuizStore.getState();
   const localAnswers = quizStore.answers || {};
   const serialized = {};
 
   for (const [questionId, answerEntry] of Object.entries(localAnswers)) {
+    if (answerEntry?.synced) {
+      continue;
+    }
+
     const answerValue = extractAnswerValue(answerEntry);
     const drawingData = answerEntry?.drawing_data || answerEntry?.drawingData || null;
     if ((answerValue === undefined || answerValue === null) && !drawingData) {
@@ -188,6 +204,16 @@ function getSerializableLocalQuestionTimes() {
   return serialized;
 }
 
+// The server compares sentAt with the time of each answer to find its age, so a
+// wrong clock on this computer does not matter.
+function getLocalWork() {
+  return {
+    localAnswers: getSerializableLocalAnswers(),
+    localQuestionTimes: getSerializableLocalQuestionTimes(),
+    sentAt: Date.now(),
+  };
+}
+
 async function syncMissingLocalAnswers(serverAnswers = {}) {
   if (!socket?.connected) {
     return 0;
@@ -204,7 +230,7 @@ async function syncMissingLocalAnswers(serverAnswers = {}) {
   let syncedCount = 0;
   for (const questionId of questionIds) {
     const localEntry = localAnswers[questionId];
-    if (!localEntry) {
+    if (!localEntry || (localEntry.synced && serverAnswers[questionId])) {
       continue;
     }
 
@@ -224,6 +250,8 @@ async function syncMissingLocalAnswers(serverAnswers = {}) {
       questionId,
       answer: localValue ?? '',
       drawingData: localDrawing || null,
+      timestamp: localEntry.timestamp,
+      sentAt: Date.now(),
     });
     quizStore.markAnswerSynced(questionId);
     await markAnswerSyncedInDb(questionId);
@@ -332,19 +360,13 @@ async function restoreActiveQuizSession({ syncState = true } = {}) {
     return { success: true, synced: pendingSync.synced, failed: pendingSync.failed };
   }
 
-  let response = await emit('student:sync-state', {
-    localAnswers: getSerializableLocalAnswers(),
-    localQuestionTimes: getSerializableLocalQuestionTimes(),
-  });
+  let response = await emit('student:sync-state', getLocalWork());
   const canBackfillAnswers = response?.session?.status === 'active';
   const backfilledAnswers = canBackfillAnswers
     ? await syncMissingLocalAnswers(response?.state?.answers || {})
     : 0;
   if (backfilledAnswers > 0) {
-    response = await emit('student:sync-state', {
-      localAnswers: getSerializableLocalAnswers(),
-      localQuestionTimes: getSerializableLocalQuestionTimes(),
-    });
+    response = await emit('student:sync-state', getLocalWork());
   }
   await applyServerQuizState(response);
 
@@ -410,7 +432,7 @@ export function initSocket(serverUrl = '') {
 
   // Create socket connection
   socket = io(serverUrl || window.location.origin, {
-    auth: { token },
+    auth: { token, device: getDeviceId() },
     autoConnect: true,
     reconnection: true,
     reconnectionAttempts: Infinity,
@@ -618,10 +640,7 @@ function setupQuizEvents() {
 
     // If end event doesn't include inline results, fetch latest state.
     try {
-      const syncResponse = await emit('student:sync-state', {
-        localAnswers: getSerializableLocalAnswers(),
-        localQuestionTimes: getSerializableLocalQuestionTimes(),
-      });
+      const syncResponse = await emit('student:sync-state', getLocalWork());
       if (syncResponse?.final_results) {
         await store.endQuiz({
           ...syncResponse.final_results,
@@ -1035,10 +1054,7 @@ export async function finishQuiz() {
   }
 
   return new Promise((resolve, reject) => {
-    socket.emit('student:finish-quiz', {
-      localAnswers: getSerializableLocalAnswers(),
-      localQuestionTimes: getSerializableLocalQuestionTimes(),
-    }, async (response) => {
+    socket.emit('student:finish-quiz', getLocalWork(), async (response) => {
       if (response?.success) {
         const quizStore = useQuizStore.getState();
 
@@ -1078,10 +1094,7 @@ export async function syncState() {
     throw new Error('Not connected');
   }
 
-  return emit('student:sync-state', {
-    localAnswers: getSerializableLocalAnswers(),
-    localQuestionTimes: getSerializableLocalQuestionTimes(),
-  });
+  return emit('student:sync-state', getLocalWork());
 }
 
 // ============================================
@@ -1105,7 +1118,7 @@ async function replayActions(attemptKey, connection, updateStore) {
     }
     const event = normalizeQueuedEventType(type);
     try {
-      await emitWithAckTimeout(event, payload);
+      await emitWithAckTimeout(event, { ...payload, sentAt: Date.now() });
     } catch (error) {
       // A previous delivery can have advanced the server before its ack was lost.
       if (event !== 'student:navigate' ||

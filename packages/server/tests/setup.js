@@ -82,6 +82,7 @@ const SCHEMA = `
     finished_at INTEGER DEFAULT NULL,
     last_activity INTEGER DEFAULT NULL,
     kick_until INTEGER DEFAULT NULL,
+    results_seen INTEGER DEFAULT 0,
     UNIQUE(session_id, student_id),
     FOREIGN KEY (session_id) REFERENCES quiz_sessions(id) ON DELETE CASCADE,
     FOREIGN KEY (student_id) REFERENCES users(id)

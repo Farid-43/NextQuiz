@@ -60,6 +60,19 @@ function getDatabase() {
   return db;
 }
 
+// On Windows another program (antivirus, indexing) can hold the file for a few
+// milliseconds, and the rename is then refused. Wait and try again for up to 0.5 s.
+function replaceFile(from, to) {
+  for (let tries = 0; ; tries++) {
+    try {
+      return fs.renameSync(from, to);
+    } catch (error) {
+      if (tries === 50 || !["EPERM", "EACCES", "EBUSY"].includes(error.code)) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+    }
+  }
+}
+
 // Never truncate the last complete snapshot. A crash before the same-directory
 // rename leaves the old image (including any pending events) available.
 function saveDatabase() {
@@ -76,7 +89,7 @@ function saveDatabase() {
   } finally {
     fs.closeSync(fd);
   }
-  fs.renameSync(temp, dbPath);
+  replaceFile(temp, dbPath);
 }
 
 /**

@@ -46,6 +46,13 @@ function replayEvent(event) {
   const db = getDatabase();
   const state = get("SELECT * FROM student_states WHERE session_id = ? AND student_id = ?", ids);
 
+  // If a save was refused, an event can stay pending although the student's next
+  // attempt was stored. Replaying it would undo the later one.
+  const kind = (name) => (name.startsWith("ANSWER_") ? "ANSWER" : name);
+  if (!legacy && all(`SELECT event_type, payload FROM event_log
+      WHERE session_id = ? AND student_id = ? AND id > ? AND processed = 1`, [...ids, event.id])
+    .some((later) => kind(later.event_type) === kind(type) && JSON.parse(later.payload).questionId === payload.questionId)) return;
+
   if (type === "STUDENT_JOINED") {
     if (state) return;
     if (!payload.stateId || !Array.isArray(payload.questionOrder) ||
@@ -83,7 +90,7 @@ function replayEvent(event) {
       const { syncRecoveredAnswers } = require("../services/state-manager");
       syncRecoveredAnswers(sessionId, studentId, {
         [questionId]: { answer, timestamp: time, drawing_data },
-      }, { replay: true });
+      }, { replay: true, device: payload.device });
       break;
     }
     case "QUESTION_NAVIGATED": {
@@ -153,21 +160,27 @@ function getRecoveryStats() {
 }
 
 /**
- * Clean up old processed events (optional maintenance)
- * Keep last 7 days of events for debugging
+ * Remove old events whose effect is already stored in the student's attempt.
+ * The whole database is written for every answer, so a small file keeps the app fast.
+ * Departures are kept, because the monitor and the results count them from the log.
  *
  * @param {number} daysToKeep - Number of days of events to keep
  * @returns {number} Number of events deleted
  */
 function cleanupOldEvents(daysToKeep = 7) {
-  run(
-    `DELETE FROM event_log 
-     WHERE processed = 1 
-     AND created_at < datetime('now', '-' || ? || ' days')`,
-    [daysToKeep]
+  const db = getDatabase();
+  db.run(
+    `DELETE FROM event_log
+     WHERE processed = 1 AND created_at < ?
+       AND event_type NOT IN ('STUDENT_ATTENTION_AWAY', 'STUDENT_ATTENTION_BACK')`,
+    [Date.now() - daysToKeep * 24 * 60 * 60 * 1000]
   );
-  // Note: sql.js doesn't return changes count directly, so we return 0
-  return 0;
+  const removed = db.getRowsModified();
+  if (removed > 0) {
+    db.run("VACUUM"); // Deleted rows leave empty pages, which would still be written.
+    saveDatabase();
+  }
+  return removed;
 }
 
 module.exports = {

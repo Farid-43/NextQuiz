@@ -207,6 +207,16 @@ function runMigrations() {
     // Column already exists — ignore
   }
 
+  // ============================================
+  // RESULTS SEEN COLUMN
+  // Set once a student has received the correct answers
+  // ============================================
+  try {
+    db.run(`ALTER TABLE student_states ADD COLUMN results_seen INTEGER DEFAULT 0`);
+  } catch (e) {
+    // Column already exists — ignore
+  }
+
   // Save all changes
   saveDatabase();
 

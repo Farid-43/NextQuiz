@@ -144,3 +144,78 @@ test("failed replacement leaves the previous database image readable", () => {
   expect(() => manager.submitAnswer("s", 2, "one", "A")).toThrow("disk error");
   expect(fs.readFileSync(db.getDatabasePath())).toEqual(previous);
 });
+
+test("a file that is briefly locked is replaced as soon as it is free", () => {
+  const rename = fs.renameSync, locked = Object.assign(Error("locked"), { code: "EPERM" });
+  let refused = 0;
+  jest.spyOn(fs, "renameSync").mockImplementation((from, to) => { if (refused++ < 3) throw locked; rename(from, to); });
+  manager.submitAnswer("s", 2, "one", "A");
+  expect(refused).toBeGreaterThan(3);
+  expect(state().answers.one.answer).toBe("A");
+});
+
+test("an answer whose save was refused does not return over the one that followed", async () => {
+  jest.spyOn(fs, "renameSync").mockImplementationOnce(() => { throw Error("disk error"); });
+  expect(() => manager.submitAnswer("s", 2, "one", "B")).toThrow("disk error");
+  manager.submitAnswer("s", 2, "one", "A");
+  expect(recovery.getRecoveryStats().unprocessedEvents).toBe(1);
+  db.closeDatabase();
+  await db.initDatabase();
+  recovery.recoverFromCrash();
+  expect(state().answers.one.answer).toBe("A");
+  expect(recovery.getRecoveryStats().unprocessedEvents).toBe(0);
+});
+
+// The student's clock is an hour ahead in these tests. Only the age of an answer counts.
+const clock = Date.now() + 3600000;
+const waited = seconds => ({ timestamp: clock - seconds * 1000, sentAt: clock });
+
+test("an answer that waited in one browser does not replace a newer one from another", () => {
+  manager.submitAnswer("s", 2, "one", "A", { device: "second" });
+  expect(manager.submitAnswer("s", 2, "one", "B", { device: "first", ...waited(60) }).answers_count).toBe(1);
+  manager.syncRecoveredAnswers("s", 2, { one: { answer: "B", timestamp: clock - 60000 } }, { device: "first", sentAt: clock });
+  expect(state().answers.one.answer).toBe("A");
+  // A question that the second browser did not answer is still taken from the first.
+  manager.submitAnswer("s", 2, "two", "B", { device: "first", ...waited(60) });
+  expect(state().answers.two.answer).toBe("B");
+});
+
+test("waiting answers from the same browser, or newer ones, are always accepted", () => {
+  manager.submitAnswer("s", 2, "one", "A", { device: "first" });
+  manager.submitAnswer("s", 2, "one", "B", { device: "first", ...waited(60) });
+  expect(state().answers.one.answer).toBe("B");
+  manager.submitAnswer("s", 2, "two", "A", { device: "second", ...waited(60) });
+  manager.submitAnswer("s", 2, "two", "B", { device: "first", ...waited(30) });
+  expect(state().answers.two.answer).toBe("B");
+});
+
+test("after the quiz has ended, only answers given before the end count, until results are shown", () => {
+  manager.submitAnswer("s", 2, "one", "B", { device: "first" });
+  manager.finishQuiz("s", 2);
+  db.run("UPDATE quiz_sessions SET status='ended', ended_at=? WHERE id='s'", [Date.now() - 10000]);
+  const send = (answers, sentAt = clock) => manager.syncRecoveredAnswers("s", 2, answers, { device: "first", sentAt }).changed;
+  expect(send({ one: { answer: "A", timestamp: clock - 5000 } })).toBe(0);
+  expect(send({ two: { answer: "B", timestamp: clock - 60000 } })).toBe(1);
+  expect(state()).toMatchObject({ score: 50, answers: { one: { answer: "B" }, two: { answer: "B" } } });
+  expect(manager.getFinalResults("s", 2).score).toBe(50);
+  expect(send({ one: { answer: "A", timestamp: clock - 60000 } })).toBe(0);
+  expect(state()).toMatchObject({ score: 50, answers: { one: { answer: "B" } } });
+});
+
+test("cleaning the log shrinks the file and keeps attempts, departures and recent or pending events", async () => {
+  manager.submitAnswer("s", 2, "one", "A", { drawingData: "data:image/png;base64," + "A".repeat(400000) });
+  db.run("INSERT INTO event_log(event_type,session_id,student_id,payload,processed) VALUES('STUDENT_ATTENTION_AWAY','s',2,'{}',1)");
+  db.run("UPDATE event_log SET created_at = ?", [Date.now() - 8 * 86400000]);
+  recovery.logEvent("ANSWER_SUBMITTED", "s", 2, { questionId: "two", answer: "B", timestamp: 1 });
+  manager.navigateQuestion("s", 2, 1);
+  const before = fs.statSync(db.getDatabasePath()).size, attempt = state();
+  expect(recovery.cleanupOldEvents()).toBe(2);
+  expect(fs.statSync(db.getDatabasePath()).size).toBeLessThan(before - 350000);
+  db.closeDatabase();
+  await db.initDatabase();
+  expect(state()).toEqual(attempt);
+  expect(db.all("SELECT event_type FROM event_log ORDER BY id").map(e => e.event_type))
+    .toEqual(["STUDENT_ATTENTION_AWAY", "ANSWER_SUBMITTED", "QUESTION_NAVIGATED"]);
+  expect(manager.getSessionStudents("s")[0].tab_switch_count).toBe(1);
+  expect(recovery.cleanupOldEvents()).toBe(0);
+});
