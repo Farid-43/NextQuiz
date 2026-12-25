@@ -4,7 +4,7 @@
 
 const { v4: uuidv4 } = require("uuid");
 const seedrandom = require("seedrandom");
-const { run, get, all, saveDatabase } = require("../db");
+const { run, get, all } = require("../db");
 const { logEvent, markEventProcessed } = require("../db/recovery");
 
 /**
@@ -98,6 +98,7 @@ function createStudentState(sessionId, studentId) {
   const eventId = logEvent("STUDENT_JOINED", sessionId, studentId, {
     stateId,
     questionOrder,
+    timestamp: now,
   });
   
   // Insert state
@@ -173,16 +174,14 @@ function submitAnswer(sessionId, studentId, questionId, answer, options = {}) {
   const questionOrder = JSON.parse(state.question_order || "[]");
   const currentIndex = Number(state.current_index || 0);
   
-  // Log event FIRST (write-ahead logging)
+  const drawingData = normalizeDrawingData(options.drawingData ?? options.drawing_data);
   const eventId = logEvent("ANSWER_SUBMITTED", sessionId, studentId, {
     questionId,
-    answer,
+    answer: answer ?? "",
+    drawing_data: drawingData,
     timestamp: now,
   });
   
-  // Update answers
-  const drawingData = normalizeDrawingData(options.drawingData ?? options.drawing_data);
-
   answers[questionId] = {
     answer: answer == null ? "" : answer,
     timestamp: now,
@@ -228,7 +227,7 @@ function extractAnswerValue(answerEntry) {
   return answerEntry;
 }
 
-function syncRecoveredAnswers(sessionId, studentId, localAnswers = {}) {
+function syncRecoveredAnswers(sessionId, studentId, localAnswers = {}, { replay = false } = {}) {
   const state = get(
     "SELECT * FROM student_states WHERE session_id = ? AND student_id = ?",
     [sessionId, studentId]
@@ -259,6 +258,7 @@ function syncRecoveredAnswers(sessionId, studentId, localAnswers = {}) {
     ...Object.keys(localAnswers || {}).filter((questionId) => !questionOrder.includes(questionId)),
   ];
 
+  const eventIds = [];
   let changed = 0;
   let latestTimestamp = Number(state.last_activity || Date.now());
 
@@ -286,11 +286,14 @@ function syncRecoveredAnswers(sessionId, studentId, localAnswers = {}) {
     }
 
     const entryTimestamp = Number(rawEntry?.timestamp || Date.now());
-    const eventId = logEvent("ANSWER_RECOVERED", sessionId, studentId, {
-      questionId,
-      answer: answerValue,
-      timestamp: entryTimestamp,
-    });
+    if (!replay) {
+      eventIds.push(logEvent("ANSWER_RECOVERED", sessionId, studentId, {
+        questionId,
+        answer: answerValue,
+        timestamp: entryTimestamp,
+        drawing_data: drawingData,
+      }));
+    }
 
     answers[questionId] = {
       answer: answerValue,
@@ -301,8 +304,6 @@ function syncRecoveredAnswers(sessionId, studentId, localAnswers = {}) {
     }
     latestTimestamp = Math.max(latestTimestamp, entryTimestamp);
     changed++;
-
-    markEventProcessed(eventId);
   }
 
   let healedCurrentIndex = Number(state.current_index || 0);
@@ -328,6 +329,9 @@ function syncRecoveredAnswers(sessionId, studentId, localAnswers = {}) {
       );
     }
   }
+
+  // All entries in the batch must remain recoverable until the state write succeeds.
+  for (const eventId of eventIds) markEventProcessed(eventId);
 
   const finalCount = Object.keys(answers).length;
   console.log(
@@ -469,6 +473,8 @@ function navigateQuestion(sessionId, studentId, newIndex, options = {}) {
   const eventId = logEvent("QUESTION_NAVIGATED", sessionId, studentId, {
     fromIndex: currentIndex,
     toIndex: newIndex,
+    elapsed: questionTimes[questionOrder[currentIndex]],
+    timestamp: now,
   });
   
   // Update state
@@ -618,6 +624,7 @@ function finishQuiz(sessionId, studentId) {
     score: result.score,
     correct: result.correct,
     total: result.total,
+    timestamp: now,
   });
   
   // Update state

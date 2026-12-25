@@ -38,7 +38,7 @@ function Lobby() {
 
   // Navigate to quiz when session becomes active
   useEffect(() => {
-    if (status === 'active') {
+    if (['active', 'paused', 'kicked', 'submitted'].includes(status)) {
       const code = session?.sessionCode || session?.code || sessionCode;
       navigate(code ? `/quiz/${code}` : '/quiz/session');
     } else if (status === 'waiting' && session) {

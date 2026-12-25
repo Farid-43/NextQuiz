@@ -248,6 +248,7 @@ export async function saveQuizState(state) {
   const quizState = {
     id: 1,
     sessionId: state.sessionId,
+    attemptKey: state.attemptKey,
     sessionCode: state.sessionCode,
     quizTitle: state.quizTitle,
     questions: state.questions,
@@ -385,23 +386,25 @@ export async function hasRecoverableState() {
  * @param {string} type - Action type (e.g., 'submit-answer', 'navigate')
  * @param {Object} payload - Action payload
  */
-export async function queueAction(type, payload) {
-  await db.pendingActions.add({
+export async function queueAction(type, payload, attemptKey) {
+  return db.pendingActions.add({
+    attemptKey,
     type,
     payload,
     timestamp: Number(payload?.timestamp || Date.now()),
     synced: 0,
     attempts: 0,
   });
-  console.log(`📤 Action queued: ${type}`);
 }
 
 /**
  * Get all pending (unsynced) actions
  */
-export async function getPendingActions() {
+// A lab PC can be reused across accounts and quizzes. Never guess the owner
+// of legacy actions without a key. Only the unscoped DB tools can read those.
+export async function getPendingActions(attemptKey) {
   const pending = (await db.pendingActions.toArray())
-    .filter((action) => action.synced !== true && action.synced !== 1);
+    .filter((action) => action.attemptKey === attemptKey && action.synced !== true && action.synced !== 1);
 
   // Preserve insertion order when multiple actions share the same millisecond timestamp.
   return pending.sort((a, b) => {
@@ -417,9 +420,17 @@ export async function getPendingActions() {
 /**
  * Get count of pending actions
  */
-export async function getPendingActionsCount() {
-  const pending = await getPendingActions();
+export async function getPendingActionsCount(attemptKey) {
+  const pending = await getPendingActions(attemptKey);
   return pending.length;
+}
+
+// A newer acknowledged edit supersedes any timed-out sends for this item.
+// Only retire actions up to its ID, since a later edit may still be in flight.
+export async function confirmAnswerAction(attemptKey, questionId, id) {
+  await db.pendingActions.where('id').belowOrEqual(id)
+    .filter(a => a.attemptKey === attemptKey && a.type === 'student:submit-answer'
+      && a.payload.questionId === questionId).delete();
 }
 
 /**
@@ -494,8 +505,8 @@ export async function clearAllPendingActions() {
  * @param {Function} sendAction - Function to send action to server
  * @returns {Object} Result { synced, failed }
  */
-export async function processPendingActions(sendAction) {
-  const pending = await getPendingActions();
+export async function processPendingActions(sendAction, attemptKey) {
+  const pending = await getPendingActions(attemptKey);
   let synced = 0;
   let failed = 0;
   

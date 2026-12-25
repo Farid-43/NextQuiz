@@ -8,17 +8,17 @@ const { getDatabase, run, get, all, saveDatabase, getLastInsertRowId } = require
  * This is Write-Ahead Logging - if server crashes during processing,
  * we can replay this event on restart
  *
- * @param {string} eventType - Type of event (e.g., 'ANSWER_SUBMIT', 'QUIZ_START')
- * @param {number|null} sessionId - Quiz session ID
+ * @param {string} eventType - Type of event (e.g., 'ANSWER_SUBMITTED', 'QUIZ_FINISHED')
+ * @param {string|null} sessionId - Quiz session ID
  * @param {number|null} studentId - Student ID
  * @param {object} payload - Event data
  * @returns {number} Event ID
  */
 function logEvent(eventType, sessionId, studentId, payload) {
   run(
-    `INSERT INTO event_log (event_type, session_id, student_id, payload)
-     VALUES (?, ?, ?, ?)`,
-    [eventType, sessionId, studentId, JSON.stringify(payload)]
+    `INSERT INTO event_log (event_type, session_id, student_id, payload, created_at)
+     VALUES (?, ?, ?, ?, ?)`,
+    [eventType, sessionId, studentId, JSON.stringify({ ...payload, version: 2 }), Date.now()]
   );
   return getLastInsertRowId();
 }
@@ -34,144 +34,106 @@ function markEventProcessed(eventId) {
   run("UPDATE event_log SET processed = 1 WHERE id = ?", [eventId]);
 }
 
-/**
- * Replay a single event
- * Called for each unprocessed event during recovery
- *
- * @param {object} event - Event record from database
- */
+// Older disk builds lost the processed marker on export. Treat existing
+// records as authoritative for those events, especially edited answers and
+// manual grades. Never replay an old kick or navigation over a later one.
 function replayEvent(event) {
   const payload = JSON.parse(event.payload);
+  const { event_type: type, session_id: sessionId, student_id: studentId } = event;
+  const ids = [sessionId, studentId];
+  const legacy = payload.version !== 2;
+  const time = Number(payload.timestamp || event.created_at);
+  const db = getDatabase();
+  const state = get("SELECT * FROM student_states WHERE session_id = ? AND student_id = ?", ids);
 
-  console.log(`   Replaying event ${event.id}: ${event.event_type}`);
-
-  switch (event.event_type) {
-    case "ANSWER_SUBMIT": {
-      // Replay answer submission
-      const { questionId, selectedOptionId, textAnswer, isCorrect, pointsEarned } = payload;
-
-      // Check if answer already exists (idempotent)
-      const existing = get(
-        `SELECT id FROM answers 
-         WHERE session_id = ? AND student_id = ? AND question_id = ?`,
-        [event.session_id, event.student_id, questionId]
-      );
-
-      if (!existing) {
-        run(
-          `INSERT INTO answers 
-           (session_id, student_id, question_id, selected_option_id, text_answer, is_correct, points_earned)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
-          [
-            event.session_id,
-            event.student_id,
-            questionId,
-            selectedOptionId,
-            textAnswer,
-            isCorrect ? 1 : 0,
-            pointsEarned
-          ]
-        );
-      }
-      break;
+  if (type === "STUDENT_JOINED") {
+    if (state) return;
+    if (!payload.stateId || !Array.isArray(payload.questionOrder) ||
+        !get("SELECT id FROM quiz_sessions WHERE id = ? AND status != 'ended'", [sessionId]) ||
+        !get("SELECT id FROM users WHERE id = ?", [studentId])) {
+      throw Error("Invalid or obsolete join");
     }
-
-    case "QUESTION_ADVANCE": {
-      // Replay moving to next question
-      const { newQuestionIndex } = payload;
-
-      run(
-        `UPDATE student_states 
-         SET current_question_index = ?, last_updated = CURRENT_TIMESTAMP
-         WHERE session_id = ? AND student_id = ?`,
-        [newQuestionIndex, event.session_id, event.student_id]
-      );
-      break;
-    }
-
-    case "QUIZ_FINISH": {
-      // Replay quiz completion
-      run(
-        `UPDATE session_participants 
-         SET status = 'finished', finished_at = CURRENT_TIMESTAMP
-         WHERE session_id = ? AND student_id = ?`,
-        [event.session_id, event.student_id]
-      );
-      break;
-    }
-
-    case "SESSION_START": {
-      // Replay session start
-      run(
-        `UPDATE quiz_sessions 
-         SET status = 'active', started_at = CURRENT_TIMESTAMP
-         WHERE id = ?`,
-        [event.session_id]
-      );
-      break;
-    }
-
-    case "SESSION_END": {
-      // Replay session end
-      run(
-        `UPDATE quiz_sessions 
-         SET status = 'completed', ended_at = CURRENT_TIMESTAMP
-         WHERE id = ?`,
-        [event.session_id]
-      );
-      break;
-    }
-
-    case "STUDENT_KICKED": {
-      // Replay kicking student
-      run(
-        `UPDATE session_participants 
-         SET status = 'kicked'
-         WHERE session_id = ? AND student_id = ?`,
-        [event.session_id, event.student_id]
-      );
-      break;
-    }
-
-    default:
-      console.log(`   ⚠️ Unknown event type: ${event.event_type}`);
+    db.run(`INSERT INTO student_states
+      (id, session_id, student_id, question_order, started_at, last_activity)
+      VALUES (?, ?, ?, ?, ?, ?)`,
+      [payload.stateId, ...ids, JSON.stringify(payload.questionOrder), time, time]);
+    return;
   }
-  
-  // Save after each replay
-  saveDatabase();
+
+  if (!state) throw Error("Missing student attempt");
+  const order = JSON.parse(state.question_order);
+  switch (type) {
+    case "ANSWER_SUBMIT":
+    case "ANSWER_SUBMITTED":
+    case "ANSWER_RECOVERED": {
+      const { questionId, drawing_data } = payload;
+      const answer = payload.answer ?? payload.textAnswer ?? payload.selectedOptionId;
+      if (!order.includes(questionId) || answer == null || !Number.isFinite(time)) {
+        throw Error("Invalid answer event");
+      }
+      const existing = JSON.parse(state.answers)[questionId];
+      if (legacy && (existing || state.status !== "active")) return;
+      // Versioned events are ordered by row ID, never by client timestamps.
+      // An offline edit may carry a clock ahead of the teacher's computer.
+      if (state.status === "kicked" || (state.status === "finished" && type !== "ANSWER_RECOVERED")) {
+        throw Error("Attempt no longer accepts this answer");
+      }
+      // Use the same merge, index repair and grading as a reconnect. Resolve
+      // lazily because the state manager itself uses the event log.
+      const { syncRecoveredAnswers } = require("../services/state-manager");
+      syncRecoveredAnswers(sessionId, studentId, {
+        [questionId]: { answer, timestamp: time, drawing_data },
+      }, { replay: true });
+      break;
+    }
+    case "QUESTION_NAVIGATED": {
+      if (legacy && state.last_activity >= time) return;
+      const { fromIndex, toIndex, elapsed } = payload;
+      if (!Number.isInteger(toIndex) || toIndex < 0 || toIndex >= order.length) {
+        throw Error("Invalid navigation event");
+      }
+      const times = JSON.parse(state.question_times || "{}");
+      const questionId = order[fromIndex];
+      if (questionId && Number.isFinite(elapsed)) {
+        times[questionId] = Math.max(times[questionId] || 0, elapsed);
+      }
+      db.run(`UPDATE student_states SET current_index = ?, question_times = ?, last_activity = ?
+        WHERE session_id = ? AND student_id = ?`, [toIndex, JSON.stringify(times), time, ...ids]);
+      break;
+    }
+    case "QUIZ_FINISHED":
+      if (state.status === "finished" || (legacy && state.last_activity > time)) return;
+      if (!Number.isFinite(payload.score)) throw Error("Missing final score");
+      db.run(`UPDATE student_states SET status = 'finished', score = ?, finished_at = ?
+        WHERE session_id = ? AND student_id = ?`, [payload.score, time, ...ids]);
+      break;
+    case "STATUS_CHANGED":
+      if (legacy && state.last_activity >= time) return;
+      db.run(`UPDATE student_states SET status = ?, kick_until = ?, last_activity = ?
+        WHERE session_id = ? AND student_id = ?`, [payload.newStatus, payload.kickUntil ?? null, time, ...ids]);
+      break;
+    default:
+      throw Error("Unsupported event type: " + type);
+  }
 }
 
-/**
- * Run crash recovery on server startup
- * Replays all unprocessed events to rebuild state
- *
- * @returns {number} Number of events recovered
- */
 function recoverFromCrash() {
-  // Find all unprocessed events
-  const unprocessed = all(
-    `SELECT * FROM event_log 
-     WHERE processed = 0 
-     ORDER BY created_at ASC`
-  );
-
-  if (unprocessed.length > 0) {
-    console.log(`🔄 Recovering ${unprocessed.length} unprocessed events...`);
-
-    for (const event of unprocessed) {
-      try {
-        replayEvent(event);
-        markEventProcessed(event.id);
-      } catch (error) {
-        console.error(`❌ Failed to replay event ${event.id}:`, error.message);
-        // Continue with other events even if one fails
-      }
+  // The clock on a client may differ from the host. IDs preserve write order.
+  const pending = all("SELECT * FROM event_log WHERE processed = 0 ORDER BY id");
+  let recovered = 0;
+  for (const event of pending) {
+    try {
+      replayEvent(event);
+      getDatabase().run("UPDATE event_log SET processed = 1 WHERE id = ?", [event.id]);
+      recovered++;
+    } catch (error) {
+      console.error("Failed to replay event " + event.id + ":", error.message);
     }
-
-    console.log("✅ Crash recovery complete");
   }
-
-  return unprocessed.length;
+  // Batch the markers so upgrading a database with many legacy events
+  // does not export the entire image once per historical event.
+  if (recovered) saveDatabase();
+  return recovered;
 }
 
 /**

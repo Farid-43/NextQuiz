@@ -8,12 +8,17 @@ import {
     clearQuizState,
     getQuizState,
     queueAction,
-    saveAnswer as saveAnswerToDb,
     saveCurrentIndex,
     saveCurrentSession,
     saveQuizState,
 } from '../db/index.js';
+import useAuthStore from './authStore.js';
 import { preloadQuestionImages } from '../services/questionImageCache.js';
+
+export function getAttemptKey(sessionId) {
+  const studentId = useAuthStore.getState().user?.id;
+  return studentId != null && sessionId ? studentId + ':' + sessionId : null;
+}
 
 /**
  * Quiz Store
@@ -25,6 +30,7 @@ const useQuizStore = create((set, get) => ({
   // Session State
   // ============================================
   session: null,          // Session object from server
+  attemptKey: null,
   sessionId: null,        // Session ID
   sessionCode: null,      // 6-character join code
 
@@ -68,10 +74,18 @@ const useQuizStore = create((set, get) => ({
    * @param {Object} session - Session data from server
    */
   setSession: async (session) => {
+    const attemptKey = getAttemptKey(session.id);
     const code = session.sessionCode || session.session_code || session.code;
     const title = session.quizTitle || session.quiz_title || session.title;
     set({
       session: { ...session, sessionCode: code, quizTitle: title },
+      attemptKey,
+      answers: {},
+      questionTimeSpent: {},
+      currentIndex: 0,
+      highestReachedIndex: 0,
+      results: null,
+      isRecovered: false,
       sessionId: session.id,
       sessionCode: code,
       quizTitle: title,
@@ -117,17 +131,17 @@ const useQuizStore = create((set, get) => ({
    * Submit answer for current question
    * @param {string} questionId - Question ID
    * @param {any} answer - Answer value (string, array for multiple choice, etc.)
-   * @param {boolean} isOnline - Whether currently connected to server
+   * @param {boolean} synced - Whether the server has already confirmed this answer
    */
-  submitAnswer: async (questionId, answer, isOnline = true, metadata = {}) => {
-    const { answers } = get();
+  submitAnswer: async (questionId, answer, synced = false, metadata = {}) => {
+    const { answers, attemptKey } = get();
     const drawingData = metadata.drawing_data || metadata.drawingData || null;
     
     // Create answer object with metadata
     const answerObj = {
       answer,
       timestamp: Date.now(),
-      synced: isOnline, // Mark as synced if online
+      synced,
     };
 
     if (drawingData) {
@@ -141,22 +155,16 @@ const useQuizStore = create((set, get) => ({
     };
     set({ answers: newAnswers });
 
-    // Save to IndexedDB immediately (crash protection)
-    await saveAnswerToDb(questionId, answer, { drawing_data: drawingData });
-
-    // If offline, queue for later sync
-    if (!isOnline) {
-      await queueAction('student:submit-answer', {
-        questionId,
-        answer,
-        drawingData,
-        timestamp: answerObj.timestamp,
-      });
-      console.log('📤 Answer queued for sync:', questionId);
-    }
-
-    // Also save full state
+    // Persist before sending, even when connected. The page can close after
+    // the click but before the network failure or acknowledgement arrives.
+    const actionId = synced ? null : await queueAction('student:submit-answer', {
+      questionId,
+      answer,
+      drawingData,
+      timestamp: answerObj.timestamp,
+    }, attemptKey);
     await get().saveStateLocally();
+    return { actionId, answerObj };
   },
 
   /**
@@ -475,6 +483,7 @@ const useQuizStore = create((set, get) => ({
     
     await saveQuizState({
       sessionId: state.sessionId,
+      attemptKey: state.attemptKey,
       sessionCode: state.sessionCode,
       quizTitle: state.quizTitle,
       questions: state.questions,
@@ -497,7 +506,7 @@ const useQuizStore = create((set, get) => ({
     try {
       const savedState = await getQuizState();
       
-      if (savedState && savedState.status !== 'finished') {
+      if (savedState?.attemptKey && savedState.attemptKey === getAttemptKey(savedState.sessionId) && savedState.attemptKey === get().attemptKey && savedState.status !== 'finished') {
         set({
           sessionId: savedState.sessionId,
           sessionCode: savedState.sessionCode,
@@ -552,6 +561,7 @@ const useQuizStore = create((set, get) => ({
     // Reset store
     set({
       session: null,
+      attemptKey: null,
       sessionId: null,
       sessionCode: null,
       quizTitle: null,

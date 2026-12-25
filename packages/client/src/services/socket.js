@@ -4,15 +4,16 @@
 
 import { io } from 'socket.io-client';
 import {
+    confirmAnswerAction,
     getPendingActionsCount,
+    getQuizState,
     markAnswerSynced as markAnswerSyncedInDb,
-    markAnswerUnsynced as markAnswerUnsyncedInDb,
     processPendingActions,
     queueAction
 } from '../db/index.js';
 import useAuthStore from '../stores/authStore.js';
 import useConnectionStore from '../stores/connectionStore.js';
-import useQuizStore from '../stores/quizStore.js';
+import useQuizStore, { getAttemptKey } from '../stores/quizStore.js';
 
 // ============================================
 // Socket Instance
@@ -84,7 +85,7 @@ function emitWithAckTimeout(event, data = {}, timeoutMs = 4000) {
 }
 
 async function queueActionForRetry(type, payload) {
-  await queueAction(type, payload);
+  await queueAction(type, payload, useQuizStore.getState().attemptKey);
 }
 
 async function runQueuedSync(task) {
@@ -114,6 +115,7 @@ function hasRestorableQuizSession() {
   const quizStore = useQuizStore.getState();
   return Boolean(
     quizStore.sessionId
+    && quizStore.attemptKey && quizStore.attemptKey === getAttemptKey(quizStore.sessionId)
     && quizStore.status !== 'idle'
     && quizStore.status !== 'finished'
   );
@@ -231,6 +233,26 @@ async function syncMissingLocalAnswers(serverAnswers = {}) {
   return syncedCount;
 }
 
+// Zustand selectors depend on a new map reference to refresh the answer
+// count, navigation controls and the selected option together.
+function serverAnswers(entries, current = {}) {
+  const answers = { ...current };
+  for (const [id, entry] of Object.entries(entries || {})) {
+    answers[id] = { answer: extractAnswerValue(entry), timestamp: entry?.timestamp, synced: true };
+    const drawing = entry?.drawing_data || entry?.drawingData;
+    if (drawing) answers[id].drawing_data = drawing;
+  }
+  return answers;
+}
+
+function mergeTimes(local, server) {
+  const times = { ...local };
+  for (const [id, seconds] of Object.entries(server || {})) {
+    times[id] = Math.max(Number(times[id] || 0), Number(seconds));
+  }
+  return times;
+}
+
 async function applyServerQuizState(response) {
   if (!response?.success) {
     return response;
@@ -267,28 +289,12 @@ async function applyServerQuizState(response) {
   }
 
   if (response.state?.answers) {
-    for (const [qId, ans] of Object.entries(response.state.answers)) {
-      quizStore.answers[qId] = {
-        answer: ans?.answer ?? ans ?? '',
-        timestamp: ans.timestamp || Date.now(),
-        synced: true,
-      };
-      const drawingData = ans?.drawing_data || ans?.drawingData || null;
-      if (drawingData) {
-        quizStore.answers[qId].drawing_data = drawingData;
-      }
-    }
+    useQuizStore.setState({ answers: serverAnswers(response.state.answers, quizStore.answers) });
   }
 
   // Apply question_times from server
   if (response.state?.question_times) {
-    const serverTimes = response.state.question_times;
-    const localTimes = quizStore.questionTimeSpent || {};
-    const merged = { ...localTimes };
-    for (const [qId, seconds] of Object.entries(serverTimes)) {
-      merged[qId] = Math.max(Number(merged[qId] || 0), Number(seconds));
-    }
-    useQuizStore.setState({ questionTimeSpent: merged });
+    useQuizStore.setState({ questionTimeSpent: mergeTimes(quizStore.questionTimeSpent, response.state.question_times) });
   }
 
   // Apply allowBack from session settings
@@ -298,7 +304,7 @@ async function applyServerQuizState(response) {
 
   const currentState = useQuizStore.getState();
   if (!currentState.questions || currentState.questions.length === 0) {
-    quizStore.restoreFromLocal();
+    await quizStore.restoreFromLocal();
   }
 
   const latestState = useQuizStore.getState();
@@ -308,6 +314,7 @@ async function applyServerQuizState(response) {
     ? serverIndex
     : Math.max(serverIndex, recoveredIndex);
   await quizStore.goToQuestion(targetIndex);
+  await quizStore.saveStateLocally();
 
   return response;
 }
@@ -455,92 +462,15 @@ function setupConnectionEvents() {
     connectionStore.setConnected(true);
     connectionStore.updateSyncTime();
 
-    const hasActiveQuizSession = hasRestorableQuizSession();
-
-    // If we were in an active quiz, re-join the room first so queued answers
-    // replay against the correct server-side session.
-    if (hasActiveQuizSession) {
+    // A fresh connection is still in the lobby. Only replay after joining
+    // the matching session, either here or in joinSession after a cold start.
+    if (hasRestorableQuizSession()) {
       try {
         await restoreActiveQuizSession();
-        console.log('State synced with server');
-        return;
-        console.log('🔄 Re-joining session room after reconnect...');
-        await joinRoom(quizStore.sessionId);
-
-        // Replay offline answers only after the server knows which session
-        // this socket belongs to.
-        await syncPendingActions();
-
-        // Then request authoritative state from the server.
-        console.log('🔄 Requesting state sync for active session...');
-        socket.emit('student:sync-state', {}, async (response) => {
-          if (response?.success) {
-            console.log('✅ State synced with server');
-
-            // If teacher already ended the session while we were disconnected,
-            // immediately transition to final results.
-            if (response.session?.status === 'ended' && response.final_results) {
-              await quizStore.endQuiz({
-                ...response.final_results,
-                message: response.final_results.message || 'Quiz ended by teacher. Here are your final results.',
-              });
-              return;
-            }
-
-            if (response.session?.status === 'ended') {
-              await quizStore.markSubmitted(
-                'Quiz ended by teacher. Final results are loading.',
-                null,
-                'ended'
-              );
-              return;
-            }
-
-            if (response.state?.status === 'kicked') {
-              await quizStore.kicked('Removed by teacher', response.state.kick_until);
-              return;
-            }
-
-            if (quizStore.status === 'kicked' && response.state?.status && response.state.status !== 'kicked') {
-              await quizStore.unkick({
-                sessionStatus: response.session?.status || 'active',
-              });
-            }
-
-            if (response.state?.current_index !== undefined) {
-              await quizStore.goToQuestion(response.state.current_index);
-            }
-
-            if (response.state?.answers) {
-              for (const [qId, ans] of Object.entries(response.state.answers)) {
-                quizStore.answers[qId] = {
-                  answer: ans?.answer ?? ans ?? '',
-                  timestamp: ans.timestamp || Date.now(),
-                  synced: true,
-                };
-                const drawingData = ans?.drawing_data || ans?.drawingData || null;
-                if (drawingData) {
-                  quizStore.answers[qId].drawing_data = drawingData;
-                }
-              }
-            }
-
-            // Only restore from IndexedDB if current in-memory state is missing questions
-            // (i.e., actual recovery scenario). Don't overwrite valid in-memory state.
-            const currentState = useQuizStore.getState();
-            if (!currentState.questions || currentState.questions.length === 0) {
-              quizStore.restoreFromLocal();
-            }
-          }
-        });
       } catch (error) {
-        console.error('❌ Failed to restore active session after reconnect:', error);
+        console.error('Failed to restore active session after reconnect:', error);
       }
-      return;
     }
-
-    // Outside of an active quiz session, it's safe to replay any queued actions immediately.
-    await syncPendingActions();
   });
 
   // Disconnected from server
@@ -563,6 +493,8 @@ function setupConnectionEvents() {
     if (authErrors.some(msg => error.message?.includes(msg))) {
       console.warn('🔒 Auth rejected by server — logging out');
       socket.disconnect();
+      // An expired login must not leave the previous student's quiz on screen.
+      void useQuizStore.getState().reset();
       useAuthStore.getState().logout();
       return;
     }
@@ -618,21 +550,9 @@ function setupQuizEvents() {
     
     // Restore any existing state
     if (data.state) {
-      if (data.state.answers && Object.keys(data.state.answers).length > 0) {
-        // Merge answers - prefer server state
-        for (const [qId, ans] of Object.entries(data.state.answers)) {
-          store.answers[qId] = {
-            answer: ans?.answer ?? ans ?? '',
-            timestamp: ans.timestamp || Date.now(),
-            synced: true,
-          };
-          const drawingData = ans?.drawing_data || ans?.drawingData || null;
-          if (drawingData) {
-            store.answers[qId].drawing_data = drawingData;
-          }
-        }
-      }
-      const recoveredIndex = getRecoveredQuestionIndex(store.questions, store.answers);
+      const answers = serverAnswers(data.state.answers);
+      useQuizStore.setState({ answers });
+      const recoveredIndex = getRecoveredQuestionIndex(data.questions, answers);
       const serverIndex = Number(data.state.current_index ?? 0);
       await store.goToQuestion(Math.max(serverIndex, recoveredIndex));
     }
@@ -657,10 +577,30 @@ function setupQuizEvents() {
     await quizStore().pauseQuiz();
   });
 
+  // A cold join while paused or kicked must not deliver answers until
+  // the teacher restores access. Read back the accepted values before
+  // sending any local snapshot, which may still have pre-interruption data.
+  async function replayOnResume() {
+    const { attemptKey, status } = quizStore();
+    if (status !== 'active' || !attemptKey) return;
+    try {
+      const result = await syncPendingActions();
+      if (result.synced && quizStore().attemptKey === attemptKey) {
+        const response = await emitWithAckTimeout('student:sync-state', {
+          localQuestionTimes: getSerializableLocalQuestionTimes(),
+        });
+        if (quizStore().attemptKey === attemptKey) await applyServerQuizState(response);
+      }
+    } catch (error) {
+      console.error('Could not restore pending quiz work', error);
+    }
+  }
+
   // Quiz resumed by teacher
   socket.on('quiz:resumed', async ({ timestamp, remainingTime }) => {
     console.log('▶️ Quiz resumed');
     await quizStore().resumeQuiz(remainingTime ? remainingTime / 1000 : null);
+    await replayOnResume();
   });
 
   // Quiz ended by teacher
@@ -722,6 +662,7 @@ function setupQuizEvents() {
       sessionStatus: sessionStatus || 'active',
       remainingTime: typeof remainingTime === 'number' ? remainingTime / 1000 : null,
     });
+    await replayOnResume();
   });
 
   // State synced from server
@@ -729,21 +670,9 @@ function setupQuizEvents() {
     console.log('🔄 State synced from server');
     const store = quizStore();
     
-    if (state.answers) {
-      for (const [qId, ans] of Object.entries(state.answers)) {
-        store.answers[qId] = {
-          answer: ans?.answer ?? ans ?? '',
-          timestamp: ans.timestamp || Date.now(),
-          synced: true,
-        };
-        const drawingData = ans?.drawing_data || ans?.drawingData || null;
-        if (drawingData) {
-          store.answers[qId].drawing_data = drawingData;
-        }
-      }
-    }
-
-    const recoveredIndex = getRecoveredQuestionIndex(store.questions, store.answers);
+    const answers = serverAnswers(state.answers, store.answers);
+    useQuizStore.setState({ answers });
+    const recoveredIndex = getRecoveredQuestionIndex(store.questions, answers);
     const serverIndex = Number(state.current_index ?? 0);
     await store.goToQuestion(Math.max(serverIndex, recoveredIndex));
     
@@ -846,7 +775,7 @@ export async function emitWithFallback(event, data = {}, queueIfOffline = true) 
     return emit(event, data);
   } else if (queueIfOffline) {
     // Queue for later sync
-    await queueAction(event, data);
+    await queueActionForRetry(event, data);
     console.log(`📤 Action queued for later: ${event}`);
     return { queued: true };
   } else {
@@ -868,70 +797,50 @@ export async function joinSession(sessionCode) {
     throw new Error('Not connected to server');
   }
 
-  return new Promise((resolve, reject) => {
-    socket.emit('student:join-session', { sessionCode }, async (response) => {
-      if (response?.success) {
-        const quizStore = useQuizStore.getState();
-        
-        // Update store with session data
-        await quizStore.setSession(response.session);
-        await quizStore.setQuestions(response.questions);
-        
-        // Restore state if recovering
-        if (response.state) {
-          if (response.state.current_index !== undefined) {
-            await quizStore.goToQuestion(response.state.current_index);
-          }
-          // Restore answers
-          if (response.state.answers) {
-            for (const [qId, ans] of Object.entries(response.state.answers)) {
-              quizStore.answers[qId] = {
-                answer: ans?.answer ?? ans ?? '',
-                timestamp: ans.timestamp || Date.now(),
-                synced: true,
-              };
-              const drawingData = ans?.drawing_data || ans?.drawingData || null;
-              if (drawingData) {
-                quizStore.answers[qId].drawing_data = drawingData;
-              }
-            }
-          }
-        }
+  const connection = socket;
+  const response = await emitWithAckTimeout('student:join-session', { sessionCode }, 15000);
+  const { session, questions } = response;
+  const attemptKey = getAttemptKey(session.id);
+  if (!attemptKey || socket !== connection || connection.auth.token !== useAuthStore.getState().token) throw new Error('Sign in again to rejoin.');
 
-        // Check if quiz already started
-        if (response.session.status === 'active') {
-          await quizStore.startQuiz(response.session.started_at, response.session.settings?.timeLimit);
-        } else if (response.session.status === 'paused') {
-          await quizStore.startQuiz(response.session.started_at, response.session.settings?.timeLimit);
-          await quizStore.pauseQuiz();
-        }
+  // The join response predates any pending offline edits. Replay only after
+  // the server has bound this socket to the session, before setQuestions
+  // writes a fresh snapshot. Never copy an old snapshot over server answers.
+  const saved = await getQuizState();
+  const times = saved?.attemptKey === attemptKey ? saved.questionTimeSpent : null;
+  if (session.status === 'active' && response.state?.status === 'active') {
+    const result = await replayActions(attemptKey, connection, false);
+    if (result.failed) throw new Error('Saved work is still pending. Reconnect and rejoin to retry.');
+    if (result.synced || Object.keys(times || {}).length) {
+      const refreshed = await emitWithAckTimeout('student:sync-state', { localQuestionTimes: times });
+      response.state = refreshed.state;
+      session.status = refreshed.session.status;
+    }
+  }
+  if (socket !== connection || getAttemptKey(session.id) !== attemptKey) {
+    throw new Error('The connection changed. Please rejoin.');
+  }
 
-        // Apply allowBack setting
-        if (response.session.settings) {
-          useQuizStore.setState({ allowBack: response.session.settings.allowBack === true });
-        }
-
-        // Apply question_times from server state
-        if (response.state?.question_times) {
-          const serverTimes = response.state.question_times;
-          const merged = { ...(useQuizStore.getState().questionTimeSpent || {}) };
-          for (const [qId, seconds] of Object.entries(serverTimes)) {
-            merged[qId] = Math.max(Number(merged[qId] || 0), Number(seconds));
-          }
-          useQuizStore.setState({ questionTimeSpent: merged });
-        }
-        
-        // Handle kicked state on join
-        if (response.state?.status === 'kicked') {
-          await quizStore.kicked('Removed by teacher', response.state.kick_until);
-        }
-        
-        resolve(response);
-      } else {
-        reject(new Error(response?.error || 'Failed to join session'));
-      }
-    });
+  const quiz = useQuizStore.getState();
+  await quiz.setSession(session);
+  const state = response.state || {};
+  const currentIndex = Number(state.current_index || 0);
+  useQuizStore.setState({
+    answers: serverAnswers(state.answers),
+    currentIndex,
+    highestReachedIndex: currentIndex,
+    allowBack: session.settings?.allowBack === true,
+    questionTimeSpent: mergeTimes(times, state.question_times),
   });
+  await quiz.setQuestions(questions);
+  if (state.status === 'finished') {
+    await quiz.markSubmitted();
+  } else if (session.status === 'active' || session.status === 'paused') {
+    await quiz.startQuiz(session.started_at, session.settings?.timeLimit);
+    if (session.status === 'paused') await quiz.pauseQuiz();
+  }
+  if (state.status === 'kicked') await quiz.kicked('Removed by teacher', state.kick_until);
+  return response;
 }
 
 /**
@@ -963,37 +872,27 @@ export async function submitAnswer(questionId, answer, options = {}) {
   const submissionTask = (async () => {
     const quizStore = useQuizStore.getState();
     const canSendLive = isRealtimeReady();
-    const now = Date.now();
+    const connection = socket;
     const drawingData = options.drawingData || options.drawing_data || null;
     const payload = { questionId, answer: answer ?? '' };
     if (drawingData) {
       payload.drawingData = drawingData;
     }
 
-    // Always save locally first (crash protection)
-    await quizStore.submitAnswer(questionId, answer ?? '', canSendLive, { drawingData });
-
-    // Try to send to server
-    if (canSendLive) {
+    const { actionId, answerObj } = await quizStore.submitAnswer(questionId, answer ?? '', false, { drawingData });
+    if (canSendLive && socket === connection && quizStore.attemptKey === useQuizStore.getState().attemptKey) {
       try {
         const response = await emitWithAckTimeout('student:submit-answer', payload);
-        quizStore.markAnswerSynced(questionId);
-        await markAnswerSyncedInDb(questionId);
+        await confirmAnswerAction(quizStore.attemptKey, questionId, actionId);
+        if (useQuizStore.getState().answers[questionId] === answerObj) {
+          quizStore.markAnswerSynced(questionId);
+          await quizStore.saveStateLocally();
+        }
         return response;
       } catch (error) {
-        // If live delivery stalls during flaky mobile connectivity, preserve it offline.
-        await queueActionForRetry('student:submit-answer', {
-          ...payload,
-          timestamp: now,
-        });
-        quizStore.markAnswerUnsynced(questionId);
-        await markAnswerUnsyncedInDb(questionId);
-        console.warn('Answer send failed; queued for retry:', error?.message || error);
-        return { success: true, queued: true };
+        console.warn('Answer remains queued for retry:', error?.message || error);
       }
     }
-
-    // Already queued by quizStore when offline.
     return { success: true, queued: true };
   })();
 
@@ -1126,7 +1025,7 @@ export async function finishQuiz() {
 
   if (hasRestorableQuizSession()) {
     const syncResult = await restoreActiveQuizSession({ syncState: true });
-    const pendingCount = await getPendingActionsCount();
+    const pendingCount = await getPendingActionsCount(useQuizStore.getState().attemptKey);
     const localAnsweredCount = Object.keys(useQuizStore.getState().answers || {}).length;
     const serverAnsweredCount = Object.keys(syncResult.response?.state?.answers || {}).length;
 
@@ -1193,54 +1092,40 @@ export async function syncState() {
  * Sync all pending actions queued while offline
  */
 export async function syncPendingActions() {
-  if (!socket?.connected) {
-    console.log('⏳ Cannot sync - not connected');
-    return { synced: 0, failed: 0 };
-  }
+  const { attemptKey } = useQuizStore.getState();
+  if (!socket?.connected || !hasRestorableQuizSession()) return { synced: 0, failed: 0 };
+  return runQueuedSync(() => replayActions(attemptKey, socket, true));
+}
 
-  return runQueuedSync(async () => {
+async function replayActions(attemptKey, connection, updateStore) {
+  const result = await processPendingActions(async (type, payload) => {
+    if (socket !== connection || !connection.connected || connection.auth.token !== useAuthStore.getState().token ||
+        (updateStore && attemptKey !== useQuizStore.getState().attemptKey)) {
+      throw new Error('Quiz connection changed during replay');
+    }
+    const event = normalizeQueuedEventType(type);
     try {
-      const result = await processPendingActions(async (type, payload) => {
-        const socketEvent = normalizeQueuedEventType(type);
-        let response;
-        try {
-          response = await emitWithAckTimeout(socketEvent, payload);
-        } catch (error) {
-          const errorMessage = error?.message || 'Sync failed';
-          const isSkippableNavigateError =
-            socketEvent === 'student:navigate' &&
-            (
-              errorMessage.includes('Manual question switching is disabled') ||
-              errorMessage.includes('Answer current question before moving next')
-            );
-
-          if (!isSkippableNavigateError) {
-            throw error;
-          }
-
-          response = { success: true, skipped: true, error: errorMessage };
-        }
-
-        if (socketEvent === 'student:submit-answer' && payload?.questionId) {
-          useQuizStore.getState().markAnswerSynced(payload.questionId);
-          await markAnswerSyncedInDb(payload.questionId);
-        }
-
-        if (socketEvent === 'student:navigate' && Number.isInteger(payload?.questionIndex)) {
-          await useQuizStore.getState().goToQuestion(payload.questionIndex);
-        }
-
-        return response;
-      });
-
-    console.log(`📤 Synced ${result.synced} actions, ${result.failed} failed`);
-    useConnectionStore.getState().updateSyncTime();
-    return result;
+      await emitWithAckTimeout(event, payload);
     } catch (error) {
-    console.error('❌ Error syncing pending actions:', error);
-    return { synced: 0, failed: 0, error };
-  }
-  });
+      // A previous delivery can have advanced the server before its ack was lost.
+      if (event !== 'student:navigate' ||
+          !/Manual question switching is disabled|Answer current question before moving next/.test(error.message)) {
+        throw error;
+      }
+    }
+
+    const quiz = useQuizStore.getState();
+    if (!updateStore || quiz.attemptKey !== attemptKey) return;
+    if (event === 'student:submit-answer' && quiz.answers[payload.questionId]?.timestamp === payload.timestamp) {
+      quiz.markAnswerSynced(payload.questionId);
+      await quiz.saveStateLocally();
+    }
+    if (event === 'student:navigate' && Number.isInteger(payload.questionIndex)) {
+      await quiz.goToQuestion(payload.questionIndex);
+    }
+  }, attemptKey);
+  useConnectionStore.getState().updateSyncTime();
+  return result;
 }
 
 // ============================================

@@ -9,6 +9,7 @@ const fs = require("fs");
 let db = null;
 let SQL = null;
 let dbPath = null;
+let exportedInsertId = null;
 
 /**
  * Initialize sql.js and create/load database
@@ -18,6 +19,7 @@ async function initDatabase() {
   if (db) return db;
 
   // Initialize sql.js
+  exportedInsertId = null;
   SQL = await initSqlJs();
 
   // Ensure data directory exists
@@ -58,17 +60,23 @@ function getDatabase() {
   return db;
 }
 
-/**
- * Save database to disk
- * CRITICAL: Call this after every write operation
- * This is our "WAL equivalent" - we save frequently to prevent data loss
- */
+// Never truncate the last complete snapshot. A crash before the same-directory
+// rename leaves the old image (including any pending events) available.
 function saveDatabase() {
-  if (db && dbPath && dbPath !== ":memory:") {
-    const data = db.export();
-    const buffer = Buffer.from(data);
-    fs.writeFileSync(dbPath, buffer);
+  if (!db || !dbPath || dbPath === ":memory:") return;
+  // sql.js reopens its connection during export. Preserve the connection's
+  // last insert ID so callers can still read it after the file is saved.
+  exportedInsertId = getLastInsertRowId();
+  const data = db.export();
+  const temp = dbPath + ".tmp";
+  const fd = fs.openSync(temp, "w", 0o600);
+  try {
+    fs.writeFileSync(fd, data);
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
   }
+  fs.renameSync(temp, dbPath);
 }
 
 /**
@@ -102,7 +110,7 @@ function getDatabasePath() {
  */
 function run(sql, params = []) {
   db.run(sql, params);
-  saveDatabase(); // Auto-save after every write
+  saveDatabase();
 }
 
 /**
@@ -147,7 +155,7 @@ function exec(sql) {
  */
 function getLastInsertRowId() {
   const result = db.exec("SELECT last_insert_rowid() as id");
-  return result[0]?.values[0]?.[0] || null;
+  return result[0]?.values[0]?.[0] || exportedInsertId;
 }
 
 /**
@@ -157,6 +165,7 @@ function getLastInsertRowId() {
  * @param {object} testDb - sql.js Database instance
  */
 function _setDatabaseForTest(testDb) {
+  exportedInsertId = null;
   db = testDb;
   dbPath = ":memory:";
 }
