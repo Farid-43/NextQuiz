@@ -1,36 +1,68 @@
 # NextQuiz
 
-NextQuiz runs classroom quizzes over a local area network with no internet connection. The teacher installs a desktop app on one Windows computer. Students open a web page on any computer on the same network, sign in and enter a session code.
+Run a classroom quiz over a local network (LAN), even when the internet is down. One Windows computer hosts the teacher app and the quiz server. Students use a browser to sign in and enter a six-character code. They install nothing.
 
-It is built for computer labs where the internet, the network or the power can fail during a quiz. A student who is interrupted can sign in again, on the same computer or another one, and get back the same question order, saved answers and time.
+**[Video demo · 2 min 41 s](img_vid/NextQuiz-demo-github.mp4)** · [Download MP4 (6.8 MB)](https://github.com/Farid-43/NextQuiz/raw/refs/heads/main/img_vid/NextQuiz-demo-github.mp4)
 
-![Teacher live monitor](docs/images/live-monitor.png)
+[Install](#install) · [Run a quiz](#run-a-quiz) · [Features](#features) · [Recovery](#common-classroom-problems) · [Test results](#test-results)
+
+## What happens when the network drops?
+
+In the demo, Student 01 answers two questions while disconnected and then closes the tab. When the student rejoins in the same browser, the teacher’s count goes from one answer to three. The student answers a fourth question while the server is down. After it restarts, both screens show four answers.
+
+| 0:50 · Network disconnected | 1:24 · Server restarted |
+| --- | --- |
+| ![The browser has saved three answers. The teacher has received one.](img_vid/NextQuiz-gallery/3-network-lost.png) | ![After sign-in, the student and teacher both see four answers.](img_vid/NextQuiz-gallery/4-recovered.png) |
+| **3** saved in the browser, **1** on the server | **4** saved in the browser, **4** on the server |
+
+**The browser saves first.** It queues each submitted answer in IndexedDB for that student and session. The server logs the change, updates the attempt in SQLite and confirms the save. The browser then removes the queued copy. [See the storage and recovery sequence](docs/ARCHITECTURE.md).
+
+## Common classroom problems
+
+| Situation | What NextQuiz does |
+| --- | --- |
+| The internet goes down | The teacher hosts the quiz on the LAN. Students can still join and submit while the LAN works. |
+| A student loses the LAN connection | An open quiz can keep accepting answers locally. The browser retries when the connection returns. Reconnect to finish the quiz. |
+| A tab closes, the browser crashes or a student’s computer restarts | Rejoin the active session with the same account and code. Use the **same browser profile and server address** to recover any answers still queued there. |
+| A student changes computers | The server restores confirmed answers, question order and progress. Unsent work stays in the original browser. If two browsers edited the same answer, the server uses the answer times to keep the newer one. |
+| The server stops | On restart, the server replays unfinished events in order. Sign in again and rejoin. If needed, choose **Start Server** in the teacher app’s tray menu. |
+| Students share a computer | The browser keeps a separate queue for each student and session. If a student signs in elsewhere, NextQuiz signs them out on the first tab or device. |
+| A teacher needs to check a student’s progress | The live monitor shows connection status, answer counts, last activity and when a student leaves the quiz page. An alert alone cannot establish cheating. |
 
 ## Features
 
-**For the teacher**
+### Prepare the quiz
 
-- Create quizzes with multiple-choice, true/false and short-answer questions, with images and an optional drawing canvas
-- Import questions from `.csv`, `.xlsx` or `.xls` files ([example](examples/sample_quiz_import.csv))
-- Give each student a different, repeatable question order
-- Set a time limit for the quiz and for single questions, and extend the time during a session
-- Watch progress live, see when a student leaves the quiz tab, pause the quiz, and remove or readmit a student
-- Review short answers by hand, and export results as CSV or PDF
+- Write multiple-choice, true/false and short-answer questions. Assign points, attach images, enable drawing and drag questions into order.
+- Preview and import questions from CSV or Excel (`.csv`, `.xls`, `.xlsx`). [Download the example question file](examples/sample_quiz_import.csv).
+- Add or remove students individually or in bulk. Edit names and roll numbers, reset passwords or let students register themselves.
+- Shuffle the question order per student. The order stays the same after rejoining. Generate shuffled PDF question papers for printing.
 
-**When something goes wrong**
+### Run the session
 
-| Interruption | What happens |
-| --- | --- |
-| The student's tab, browser or computer closes | The student joins again and continues from the same question |
-| The network drops | Answers are stored in the browser and sent when the connection returns |
-| The student moves to another computer | Every answer that reached the teacher's computer is restored |
-| The server process stops | On restart it replays unfinished work from its event log. Students sign in again. If the app does not restart it, choose **Start Server** in the tray menu |
+- Start from a waiting room. Pause, resume, add time or end the session for the class.
+- Set a quiz time limit, individual question timers or both. Allow students to skip and revisit questions with **Allow Going Back**.
+- Students can select an option, type a response or draw when a canvas is enabled. They can see their progress, remaining time and connection status.
+- Track tab switches and returns while students are connected. Remove a student for a set time or until readmitted, and restore access early if needed.
 
-These cases are tested. See [verification](verification/README.md) for the scripts, results and limits.
+### Grade and review
+
+- Mark objective answers and matching short answers automatically. Review text and drawings, award partial credit and choose whether students see results.
+- Reopen past sessions. Inspect the score distribution, pass rate, question-by-question performance and each student’s answers.
+- Export scores to CSV or download PDF reports for one student or the whole class.
+
+<details>
+<summary>See the teacher controls and results for a simulated class</summary>
+
+![The teacher temporarily removes a student. The student sees a countdown and the teacher can restore access.](img_vid/NextQuiz-gallery/8-teacher-control.png)
+
+![Results for twelve simulated students, with score distribution, question analysis and individual reports.](img_vid/NextQuiz-gallery/9-results.png)
+
+</details>
 
 ## Install
 
-You need [Node.js](https://nodejs.org) 20 or later. The installer build targets Windows.
+Build the installer on Windows with Git, [Node.js](https://nodejs.org) 20 or later and npm. The first build needs internet access to download dependencies. You can then copy the installer to the teacher’s computer and run quizzes offline.
 
 ```bash
 git clone https://github.com/Farid-43/NextQuiz.git
@@ -45,7 +77,7 @@ npm ci --prefix packages/teacher-app/renderer
 npm run build:teacher
 ```
 
-The installer is written to `packages/teacher-app/dist`. Run it on the teacher's computer. That computer then needs neither Node.js nor internet access.
+Run the installer from `packages/teacher-app/dist` on the teacher’s computer. It includes the server and the student web app. The teacher does not need a separate Node.js installation.
 
 ### Or run the server without the desktop app
 
@@ -54,21 +86,21 @@ npm run build:client
 npm start
 ```
 
-The student page is then at `http://localhost:3000`, and the terminal lists the addresses that other computers can use.
+This starts the server and student page at `http://localhost:3000`. The terminal lists the LAN addresses for other computers. Use the desktop app for the teacher dashboard.
 
 ## Run a quiz
 
 1. Connect the teacher's computer and the student computers to the same network. Internet access is not needed.
-2. Start **NextQuiz Teacher**. Choose **New Teacher** the first time and enter the setup key (see [Security](#security)).
+2. Start **NextQuiz Teacher**. Choose **New Teacher** the first time and enter the [setup key](#settings).
 3. Add students under **Students**, or let them register on the student page.
-4. Create a quiz, or import `examples/sample_quiz_import.csv`.
+4. Create and save a quiz. Add questions or import the [sample CSV](examples/sample_quiz_import.csv).
 5. Start a session. The app shows a six-character code and the address for students, for example `http://192.168.1.100:3000`.
 6. Students open the address, sign in, enter the code and wait. Start the quiz from the live monitor.
 7. End the session, grade any short answers, and export the results.
 
 If students cannot open the page, allow the app through Windows Firewall on private networks and check that both computers are on the same subnet.
 
-**To see recovery work:** answer a question as a student, close the tab, open the address again and enter the same code.
+**Try recovery with a test account.** Answer a multiple-choice question and wait for the teacher’s count to increase. Close the tab and rejoin the same active quiz. Check that the selection and question order match and that the countdown has continued.
 
 ## Settings
 
@@ -85,19 +117,35 @@ Set these as environment variables before starting the app or server.
 
 - Teacher accounts can be created only on the computer that runs the server, so students cannot register as teachers over the network. The default setup key is public. Change it if other people use that computer.
 - Traffic uses plain HTTP. Use a network you control.
-- Leaving the quiz tab is a signal, not proof of misconduct. Closing a tab or minimising a window looks the same, and events are not recorded while a student is disconnected.
+- The browser reports when the quiz page becomes hidden or visible. Minimising the window can trigger the same alert as switching tabs. Events are not recorded while the student is disconnected.
 
 ## Limits
 
-- The teacher's computer is a single point of failure. Back up `nextquiz.db` after each session.
-- Students need the network to sign in and to submit the quiz.
-- Unsent answers are held in one browser profile. They are lost if site data is cleared or in a private window, and they are not sent if the session has ended before the student rejoins.
-- Text typed into a short answer is stored when the student clicks **Next** or **Finish**, not while typing.
-- The server rewrites the whole database for every answer, so responses slow down as `nextquiz.db` grows. When the app starts, it removes event records older than seven days. Answers, results and the count of departures stay. A ten-question multiple-choice quiz with 30 students then takes about 0.03 MB, but drawings take much more. See [verification](verification/README.md) for measured times.
-- If the file still passes about 2 MB, close the app and move it to an archive folder. The app then starts with an empty database, so quizzes and accounts must be added again.
+- The teacher’s computer is a single point of failure. After a session, stop the server and back up `nextquiz.db` and `uploads/questions/`. The automated tests cover process crashes, not physical power cuts or disk damage.
+- Clearing site data or closing the last private window can erase unsent work. A student who reopens the page after the session ends cannot send queued answers.
+- For short answers, click **Next** or **Finish** to save the text. Closing the tab while typing can lose the draft.
+- With **Allow Going Back**, reloading the page can remove the lock on previously answered questions.
+- The server rewrites the database for each answer. Large files and drawings can slow responses. At startup, it removes processed events older than seven days, keeping attempts, results and visibility events. See [response times by database size](verification/README.md).
+- If the database grows beyond about 2 MB, consider archiving it between courses. Stop the server and keep a complete backup first. Starting with a fresh database means adding accounts and quizzes again.
 - To keep the full event history for research, copy `nextquiz.db` within seven days of a session.
-- Countdown timers use each student computer's own clock. Check that the clocks agree before a timed quiz.
-- If a disconnected student's page is still open when the session ends, answers given before the end are added when it reconnects. That student's mark can therefore change after the end. Answers given after the end are refused, and nothing changes once a student has seen the results.
+- Synchronise student clocks before a timed quiz. The quiz deadline continues during disconnections and pauses. The teacher can extend it.
+- A page that stays open through the end of a session can still send earlier answers on reconnection. The server uses timing information from the student device. Marks may change until the student receives their results.
+
+## Test results
+
+In a university computer lab, we hosted a quiz on the teacher’s PC and joined from student PCs over the LAN. We saw saved answers return after rejoining and alerts appear when students switched tabs. We did not record measurements during that walkthrough. The lab figures in the video are estimates.
+
+The table reports **automated tests with simulated students on one computer**.
+
+| Test | Recorded result for v1.0.0 |
+| --- | --- |
+| Eight browser interruption scenarios, ten runs each | Both expected answer values were present in all 80 runs, including a short answer saved with **Next**. |
+| 20 server stops with 30 simulated students | All 1,536 confirmed answers checked after restart were present. All 600 attempts finished with the expected scores. |
+| Server stopped at three stages of saving an answer | The interrupted answer was recovered in 36 of 36 trials. |
+| 20 browser tab switches | The teacher received 20 departures and 20 returns. |
+| Simulated classes of 10, 30, 60 and 100 students | The server acknowledged all 12,000 submissions across 24 runs. |
+
+[Reproduce the tests](verification/README.md) · [Inspect the recorded results](verification/results/) · [Review the limits](#limits)
 
 ## Develop and test
 
@@ -107,7 +155,7 @@ npm run dev:teacher-full    # or: teacher app, its interface and a watched stude
 npm test                    # server tests
 ```
 
-Use one `dev` command at a time, because the teacher app starts its own server on port 3000. `node packages/server/seed.js` fills an empty development database with made-up accounts and results. It deletes any existing development database first.
+Use one `dev` command at a time, because the teacher app starts its own server on port 3000. **Use `node packages/server/seed.js` only with a disposable development database.** It deletes existing development data before loading example accounts and results.
 
 | Folder | Contents |
 | --- | --- |
@@ -115,7 +163,7 @@ Use one `dev` command at a time, because the teacher app starts its own server o
 | `packages/client` | Student web client (React) |
 | `packages/teacher-app` | Electron app, with its interface in `renderer` |
 | `verification` | Interruption, crash and load tests with their results |
-| `docs` | [Architecture](docs/ARCHITECTURE.md): storage, recovery and message reference |
+| `docs` | [Architecture](docs/ARCHITECTURE.md), storage, recovery and message reference |
 
 ## Authors, licence and support
 
