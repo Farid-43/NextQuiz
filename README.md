@@ -119,18 +119,6 @@ Set these as environment variables before starting the app or server.
 - Traffic uses plain HTTP. Use a network you control.
 - The browser reports when the quiz page becomes hidden or visible. Minimising the window can trigger the same alert as switching tabs. Events are not recorded while the student is disconnected.
 
-## Limits
-
-- The teacher’s computer is a single point of failure. After a session, stop the server and back up `nextquiz.db` and `uploads/questions/`. The automated tests cover process crashes, not physical power cuts or disk damage.
-- Clearing site data or closing the last private window can erase unsent work. A student who reopens the page after the session ends cannot send queued answers.
-- For short answers, click **Next** or **Finish** to save the text. Closing the tab while typing can lose the draft.
-- With **Allow Going Back**, reloading the page can remove the lock on previously answered questions.
-- The server rewrites the database for each answer. Large files and drawings can slow responses. At startup, it removes processed events older than seven days, keeping attempts, results and visibility events. See [response times by database size](verification/README.md).
-- If the database grows beyond about 2 MB, consider archiving it between courses. Stop the server and keep a complete backup first. Starting with a fresh database means adding accounts and quizzes again.
-- To keep the full event history for research, copy `nextquiz.db` within seven days of a session.
-- Synchronise student clocks before a timed quiz. The quiz deadline continues during disconnections and pauses. The teacher can extend it.
-- A page that stays open through the end of a session can still send earlier answers on reconnection. The server uses timing information from the student device. Marks may change until the student receives their results.
-
 ## Test results
 
 In a university computer lab, we hosted a quiz on the teacher’s PC and joined from student PCs over the LAN. We saw saved answers return after rejoining and alerts appear when students switched tabs. We did not record measurements during that walkthrough. The lab figures in the video are estimates.
@@ -145,7 +133,7 @@ The table reports **automated tests with simulated students on one computer**.
 | 20 browser tab switches | The teacher received 20 departures and 20 returns. |
 | Simulated classes of 10, 30, 60 and 100 students | The server acknowledged all 12,000 submissions across 24 runs. |
 
-[Reproduce the tests](verification/README.md) · [Inspect the recorded results](verification/results/) · [Review the limits](#limits)
+[Reproduce the tests](verification/README.md) · [Inspect the recorded results](verification/results/)
 
 ## Develop and test
 
