@@ -6,6 +6,17 @@ Run a classroom quiz over a local network (LAN), even when the internet is down.
 
 [Install](#install) · [Run a quiz](#run-a-quiz) · [Features](#features) · [Recovery](#common-classroom-problems) · [Test results](#test-results)
 
+## Key Features
+
+| Feature | How it works |
+| --- | --- |
+| **Offline Operation over LAN** | Students can join, answer questions and submit a quiz over the classroom network without internet access. |
+| **Automatic Answer Saving** | The browser saves each submitted answer locally. If the connection drops, it sends queued answers when the connection returns. |
+| **Interruption and Crash Recovery** | Students can resume a quiz after a browser or server crash. Rejoining restores their saved answers, question order and position. The timer keeps running. |
+| **Live Student Monitoring** | Teachers can see each student’s connection status, progress and last activity as the quiz runs. |
+| **Tab-Switch Monitoring** | Teachers see when a connected student’s quiz page becomes hidden or visible again. Minimising the window can trigger the same alert as switching tabs. |
+| **Student Removal and Readmission** | Teachers can remove a student from the quiz, set a return time or require manual readmission, and restore access early. |
+
 ## What happens when the network drops?
 
 In the demo, Student 01 answers two questions while disconnected and then closes the tab. When the student rejoins in the same browser, the teacher’s count goes from one answer to three. The student answers a fourth question while the server is down. After it restarts, both screens show four answers.
