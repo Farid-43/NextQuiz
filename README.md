@@ -13,7 +13,7 @@ Run a classroom quiz over a local network (LAN), even when the internet is down.
 | **Offline Operation over LAN** | Students can join, answer questions and submit a quiz over the classroom network without internet access. |
 | **Automatic Answer Saving** | The browser saves each submitted answer locally. If the connection drops, it sends queued answers when the connection returns. |
 | **Interruption and Crash Recovery** | Students can resume a quiz after a browser or server crash. Rejoining restores their saved answers, question order and position. The timer keeps running. |
-| **Live Student Monitoring** | Teachers can see each student’s connection status, progress and last activity as the quiz runs. |
+| **Live Student Monitoring** | Teachers can see each student’s status, progress and last activity as the quiz runs, and get a notice when a student disconnects. |
 | **Tab-Switch Monitoring** | Teachers see when a connected student’s quiz page becomes hidden or visible again. Minimising the window can trigger the same alert as switching tabs. |
 | **Student Removal and Readmission** | Teachers can remove a student from the quiz, set a return time or require manual readmission, and restore access early. |
 
@@ -38,7 +38,7 @@ In the demo, Student 01 answers two questions while disconnected and then closes
 | A student changes computers | The server restores confirmed answers, question order and progress. Unsent work stays in the original browser. If two browsers edited the same answer, the server uses the answer times to keep the newer one. |
 | The server stops | On restart, the server replays unfinished events in order. Sign in again and rejoin. If needed, choose **Start Server** in the teacher app’s tray menu. |
 | Students share a computer | The browser keeps a separate queue for each student and session. If a student signs in elsewhere, NextQuiz signs them out on the first tab or device. |
-| A teacher needs to check a student’s progress | The live monitor shows connection status, answer counts, last activity and when a student leaves the quiz page. An alert alone cannot establish cheating. |
+| A teacher needs to check a student’s progress | The live monitor shows each student’s status, answer counts, last activity and when a student leaves the quiz page. An alert alone cannot establish cheating. |
 
 ## Features
 
